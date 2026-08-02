@@ -28,9 +28,16 @@ export function formatCost(usd: number | null | undefined): string {
   if (usd < SMALLEST_SHOWN) return `<$${SMALLEST_SHOWN}`;
   const decimals = usd < 0.01 ? 4 : usd < 1 ? 3 : 2;
   const fixed = usd.toFixed(decimals);
+  const roundedValue = parseFloat(fixed);
+
+  // If rounding moved us to $1 or above, format with 2 decimals instead of trimming
+  if (roundedValue >= 1) {
+    return `$${roundedValue.toFixed(2)}`;
+  }
+
   // Trailing zeros are noise below a dollar ($0.060 → $0.06) but meaningful
   // above one, where a missing cents place reads as a truncation bug.
-  const trimmed = decimals === 2 ? fixed : fixed.replace(/0+$/, "").replace(/\.$/, "");
+  const trimmed = fixed.replace(/0+$/, "").replace(/\.$/, "");
   return `$${trimmed}`;
 }
 

@@ -35,6 +35,12 @@ describe("formatCost", () => {
   it("never rounds a real cost down to the free marker", () => {
     expect(formatCost(0.00001)).toBe("<$0.0001");
   });
+
+  it("shows cents when sub-dollar cost rounds to a dollar", () => {
+    expect(formatCost(0.9995)).toBe("$1.00");
+    expect(formatCost(0.9999)).toBe("$1.00");
+    expect(formatCost(0.99995)).toBe("$1.00");
+  });
 });
 
 describe("formatTokenTotal", () => {
