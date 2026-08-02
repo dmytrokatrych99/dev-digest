@@ -299,4 +299,41 @@ d('A2 reviews + agents (Testcontainers pg)', () => {
     expect(body.runs.length).toBeGreaterThanOrEqual(2);
     await app.close();
   });
+
+  it('persists the run cost and serves it on the run summary', async () => {
+    const app = await appWith(REVIEW_FIXTURE);
+    const { pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+
+    const agent = (
+      await app.inject({
+        method: 'POST',
+        url: '/agents',
+        payload: { name: 'Cost', provider: 'openai', model: 'gpt-4.1', system_prompt: 'sec' },
+      })
+    ).json();
+
+    await app.inject({
+      method: 'POST',
+      url: `/pulls/${pr.id}/review`,
+      payload: { agentId: agent.id },
+    });
+    await waitForPrRuns(pg.handle.db, pr.id, { expected: 1 });
+
+    const runs = (
+      await app.inject({ method: 'GET', url: `/pulls/${pr.id}/runs` })
+    ).json() as { status: string; cost_usd: number | null }[];
+    const done = runs.find((r) => r.status === 'done')!;
+
+    expect(done.cost_usd).not.toBeNull();
+    expect(done.cost_usd!).toBeGreaterThan(0);
+
+    // The wire value is the stored column, not a recomputation.
+    const [row] = await pg.handle.db
+      .select({ costUsd: t.agentRuns.costUsd })
+      .from(t.agentRuns)
+      .where(eq(t.agentRuns.prId, pr.id));
+    expect(row!.costUsd).toBe(done.cost_usd);
+
+    await app.close();
+  });
 });
