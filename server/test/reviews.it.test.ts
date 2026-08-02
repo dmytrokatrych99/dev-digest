@@ -336,4 +336,48 @@ d('A2 reviews + agents (Testcontainers pg)', () => {
 
     await app.close();
   });
+
+  it('PR list cost is the LATEST completed run, and null when there is none', async () => {
+    const app = await appWith(REVIEW_FIXTURE);
+    const { repo, pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+
+    const list = async () => {
+      const res = await app.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
+      return (res.json() as { number: number; cost_usd: number | null }[])
+        .find((p) => p.number === pr.number)!;
+    };
+
+    // No runs yet.
+    expect((await list()).cost_usd).toBeNull();
+
+    // An older run and a newer one; the newer must win.
+    await pg.handle.db.insert(t.agentRuns).values([
+      {
+        workspaceId,
+        prId: pr.id,
+        status: 'done',
+        costUsd: 0.05,
+        ranAt: new Date('2026-06-01T10:00:00Z'),
+      },
+      {
+        workspaceId,
+        prId: pr.id,
+        status: 'done',
+        costUsd: 0.02,
+        ranAt: new Date('2026-06-01T11:00:00Z'),
+      },
+    ]);
+    expect((await list()).cost_usd).toBe(0.02);
+
+    // A still-running run is NOT the answer — it has no measured cost.
+    await pg.handle.db.insert(t.agentRuns).values({
+      workspaceId,
+      prId: pr.id,
+      status: 'running',
+      ranAt: new Date('2026-06-01T12:00:00Z'),
+    });
+    expect((await list()).cost_usd).toBe(0.02);
+
+    await app.close();
+  });
 });

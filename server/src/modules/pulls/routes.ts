@@ -129,6 +129,29 @@ export default async function pullsRoutes(appBase: FastifyInstance) {
       }
     }
 
+    // Latest COMPLETED run's COST per PR for the list's cost column. Same shape
+    // as the score lookup above — one IN-query, newest-first, first row per PR
+    // wins — and the same semantics: the latest run, not a sum over the PR.
+    // Only status='done' runs carry a measured cost; running/failed rows are
+    // skipped so a crashed retry can't blank out the last real number.
+    const latestCostByPr = new Map<string, number | null>();
+    if (prIds.length > 0) {
+      const runRows = await container.db
+        .select({ prId: t.agentRuns.prId, costUsd: t.agentRuns.costUsd })
+        .from(t.agentRuns)
+        .where(
+          and(
+            inArray(t.agentRuns.prId, prIds),
+            eq(t.agentRuns.workspaceId, workspaceId),
+            eq(t.agentRuns.status, 'done'),
+          ),
+        )
+        .orderBy(desc(t.agentRuns.ranAt));
+      for (const r of runRows) {
+        if (r.prId && !latestCostByPr.has(r.prId)) latestCostByPr.set(r.prId, r.costUsd);
+      }
+    }
+
     const now = Date.now();
     return rows.map((r) => {
       const review = latestReviewByPr.get(r.id);
@@ -153,6 +176,7 @@ export default async function pullsRoutes(appBase: FastifyInstance) {
         opened_at: r.openedAt?.toISOString() ?? null,
         updated_at: r.updatedAt?.toISOString() ?? null,
         score: review ? review.score : null,
+        cost_usd: latestCostByPr.get(r.id) ?? null,
       };
     });
   });
