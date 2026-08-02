@@ -71,6 +71,8 @@ export function FindingsTab({
     setTarget((p) => ({ runId, n: (p?.n ?? 0) + 1 }));
   }, []);
 
+  const costByRunId = new Map((prRuns ?? []).map((r) => [r.run_id, r.cost_usd]));
+
   return (
     <section>
       {liveRunIds.length > 0 && (
@@ -160,6 +162,7 @@ export function FindingsTab({
             review={review}
             prId={prId}
             defaultOpen={i === 0}
+            costUsd={review.run_id ? (costByRunId.get(review.run_id) ?? null) : null}
             repoFullName={repoFullName}
             headSha={headSha}
             targetRunId={target?.runId ?? null}
