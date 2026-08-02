@@ -74,3 +74,27 @@ describe("RunHistory — outcome badge", () => {
     expect(screen.getByText("running")).toBeInTheDocument();
   });
 });
+
+describe("RunHistory — tokens and cost", () => {
+  it("a done run shows total tokens and the cost", () => {
+    renderRuns([
+      run({ status: "done", tokens_in: 8119, tokens_out: 1000, cost_usd: 0.0013, score: 38 }),
+    ]);
+    expect(screen.getByText("9,119 tok · $0.0013")).toBeInTheDocument();
+  });
+
+  it("a done run with an unpriced model shows the tokens and a dash", () => {
+    renderRuns([run({ status: "done", tokens_in: 8119, tokens_out: 1000, cost_usd: null })]);
+    expect(screen.getByText("9,119 tok · —")).toBeInTheDocument();
+  });
+
+  it("a failed run shows no cost line at all — it burned nothing", () => {
+    renderRuns([run({ status: "failed", error: "429 quota exceeded", cost_usd: null })]);
+    expect(screen.queryByText(/tok ·/)).not.toBeInTheDocument();
+  });
+
+  it("a running run shows no cost line", () => {
+    renderRuns([run({ status: "running", cost_usd: null })]);
+    expect(screen.queryByText(/tok ·/)).not.toBeInTheDocument();
+  });
+});
