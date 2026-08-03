@@ -15,6 +15,10 @@ coverage/
 .idea/
 .turbo/
 .pnpm-store/
+# pnpm 11 writes a per-module pnpm-workspace.yaml holding its `allowBuilds`
+# postinstall allow-list. Local-only: CI pins pnpm 10, which reads a different
+# key (`onlyBuiltDependencies`), and this repo is deliberately not a workspace.
+pnpm-workspace.yaml
 *.log
 .devdigest/cache/
 clones/
