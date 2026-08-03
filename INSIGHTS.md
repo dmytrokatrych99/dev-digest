@@ -48,3 +48,19 @@ takes **no** lock entry: an entry there asserts the file is mirrored from a GitH
 repo at a known hash, which an authored skill is not. To see what is installed,
 run `ls .claude/skills/`; the lock file will lie to you in both directions.
 **Evidence:** CLAUDE.md:43; `python3 -c "import json;print(json.load(open('skills-lock.json'))['skills'].keys())"` vs `ls -d .claude/skills/*/`
+
+## 2026-08-03 — one-off DB scripts must live inside the package
+**Rubric:** tool-quirk
+**What happened:** Poking the local dev DB with a throwaway `tsx` script written
+to a scratch directory failed twice for reasons that had nothing to do with the
+script: outside a package with `"type": "module"` esbuild compiles it as CJS and
+rejects every top-level `await`, and even as `.mts` the imports resolve against
+the scratch dir, so the server's `drizzle-orm` / `postgres` are
+`ERR_MODULE_NOT_FOUND`. Copying the same file to `server/src/db/` ran first try.
+**Insight:** Write throwaway DB/maintenance scripts *inside* the package whose
+deps they use (`server/src/db/<name>.local.ts`), run them with `npx tsx`, and
+delete after — a scratch path is not a working directory for anything that
+imports a workspace's dependencies. Note `createDb()` returns a `{ db, sql, close }`
+handle, not a `Db`; under `tsx` there is no typecheck to catch `db.select is not
+a function`.
+**Evidence:** server/src/db/client.ts:17; `ERROR: Top-level await is currently not supported with the "cjs" output format`
