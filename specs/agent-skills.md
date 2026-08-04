@@ -140,7 +140,14 @@ Two invariants follow, and both are tested:
    creates a new one carrying the old text. `skill_versions` rows are immutable.
 2. **`skills.version` equals `MAX(skill_versions.version)`** for that skill, at
    all times. Create and every body change happen inside one
-   `db.transaction(...)`, so a crash between the two writes cannot break it.
+   `db.transaction(...)`, so a crash between the two writes cannot break it —
+   and on the update path the row is read **inside** that transaction under
+   `SELECT … FOR UPDATE`, because a transaction alone does not save an invariant
+   whose next version was decided from a read taken before it opened. Two
+   concurrent updates to one skill would otherwise both claim the same version
+   number, and the loser's snapshot insert would collide with the
+   `(skill_id, version)` primary key. That collision must surface, not be
+   swallowed: no `onConflictDoNothing` on the snapshot insert.
 
 Version numbers are dense and monotonic (1, 2, 3, …) and never reused, which is
 what lets the UI address a version by number alone.

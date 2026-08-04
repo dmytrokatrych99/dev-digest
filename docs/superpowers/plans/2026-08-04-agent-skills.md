@@ -741,13 +741,23 @@ export class SkillsRepository {
     id: string,
     patch: UpdateSkill,
   ): Promise<SkillRow | undefined> {
-    const existing = await this.getById(workspaceId, id);
-    if (!existing) return undefined;
-
-    const bodyChanged = patch.body !== undefined && patch.body !== existing.body;
-    const nextVersion = bodyChanged ? existing.version + 1 : existing.version;
-
     return this.db.transaction(async (tx) => {
+      // The row is locked before the version is decided. Deciding it from a read
+      // taken outside the transaction let two concurrent updates share a version
+      // number: the loser's snapshot insert hit the (skill_id, version) primary
+      // key and was dropped, leaving skills.body disagreeing with its own
+      // snapshot. Under FOR UPDATE the second caller blocks, then reads the
+      // committed version.
+      const [existing] = await tx
+        .select()
+        .from(t.skills)
+        .where(and(eq(t.skills.workspaceId, workspaceId), eq(t.skills.id, id)))
+        .for('update');
+      if (!existing) return undefined;
+
+      const bodyChanged = patch.body !== undefined && patch.body !== existing.body;
+      const nextVersion = bodyChanged ? existing.version + 1 : existing.version;
+
       const [row] = await tx
         .update(t.skills)
         .set({
@@ -761,10 +771,11 @@ export class SkillsRepository {
         .where(and(eq(t.skills.workspaceId, workspaceId), eq(t.skills.id, id)))
         .returning();
       if (bodyChanged && row) {
+        // No onConflictDoNothing: under the row lock a legitimate collision
+        // cannot happen, so swallowing one would only hide a real bug.
         await tx
           .insert(t.skillVersions)
-          .values({ skillId: id, version: nextVersion, body: row.body })
-          .onConflictDoNothing();
+          .values({ skillId: id, version: nextVersion, body: row.body });
       }
       return row;
     });
