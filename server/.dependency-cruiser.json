@@ -1,0 +1,78 @@
+{
+  "forbidden": [
+    {
+      "name": "core-not-to-server",
+      "comment": "reviewer-core is the domain core: it imports nothing from the server ring EXCEPT the contracts in src/vendor/shared, which are the innermost ring that merely happens to live inside server/ (reviewer-core/tsconfig.json aliases @devdigest/shared to ../server/src/vendor/shared/index.ts). Six reviewer-core files rely on that alias. See .claude/skills/onion-architecture/SKILL.md rule 2.",
+      "severity": "error",
+      "from": { "path": "^\\.\\./reviewer-core/src/" },
+      "to": { "path": "^src/", "pathNot": "^src/vendor/shared/" }
+    },
+    {
+      "name": "domain-not-to-infra",
+      "comment": "Ports and contracts must not reach outward into adapters, the DB, platform or a feature module. Rule 1. NOTE: src/vendor/ must stay OUT of options.exclude, or this rule can never fire.",
+      "severity": "error",
+      "from": { "path": "^src/vendor/shared/" },
+      "to": { "path": "^(src/adapters/|src/db/|src/platform/|src/modules/)" }
+    },
+    {
+      "name": "service-not-to-orm",
+      "comment": "Application layer must not load the ORM or the schema at runtime. Type-only row imports from src/db/rows.ts stay legal — that module is the repository's public type contract (see its own header). Rule 4. The drizzle-orm pattern is deliberately NOT anchored with ^: pnpm resolves it to node_modules/drizzle-orm/ when hoisted (node-linker=hoisted) but to node_modules/.pnpm/drizzle-orm@<ver>/node_modules/drizzle-orm/ otherwise, and an anchored pattern silently matches neither in the second layout.",
+      "severity": "error",
+      "from": { "path": "^src/modules/[^/]+/(service|helpers)\\.ts$" },
+      "to": {
+        "path": "(^src/db/schema|node_modules/drizzle-orm/)",
+        "dependencyTypesNot": ["type-only"]
+      }
+    },
+    {
+      "name": "service-not-to-fastify",
+      "comment": "A service never sees request or reply. Fastify is a detail of the driving adapter. Rule 5. Unanchored for the same pnpm layout reason as service-not-to-orm.",
+      "severity": "error",
+      "from": { "path": "^src/modules/[^/]+/(service|helpers)\\.ts$" },
+      "to": { "path": "node_modules/fastify/" }
+    },
+    {
+      "name": "routes-not-to-db",
+      "comment": "A route parses, delegates, maps and picks a status code. No SQL. Rule 6. WARN until these four are fixed: modules/pulls/routes.ts, modules/settings/routes.ts, modules/workspace/routes.ts, modules/polling/routes.ts. Unanchored drizzle pattern — see service-not-to-orm.",
+      "severity": "warn",
+      "from": { "path": "^src/modules/[^/]+/routes\\.ts$" },
+      "to": { "path": "(^src/db/schema|node_modules/drizzle-orm/)" }
+    },
+    {
+      "name": "service-not-to-composition-root",
+      "comment": "A service takes the ports it needs, not the whole Container. Rule 7. WARN until these four are fixed: modules/{repos,reviews,agents,repo-intel}/service.ts.",
+      "severity": "warn",
+      "from": { "path": "^src/modules/[^/]+/service\\.ts$" },
+      "to": { "path": "^src/platform/container\\.ts$" }
+    },
+    {
+      "name": "no-inter-module",
+      "comment": "Module A must not import module B; cross-module needs go through the composition root. _shared is exempt. Rule 3. WARN until fixed: repos/service.ts -> repo-intel/constants.ts.",
+      "severity": "warn",
+      "from": {
+        "path": "^src/modules/([^/]+)/",
+        "pathNot": "^src/modules/_shared/"
+      },
+      "to": {
+        "path": "^src/modules/([^/]+)/",
+        "pathNot": "^src/modules/(_shared|$1)/"
+      }
+    },
+    {
+      "name": "only-root-constructs-adapters",
+      "comment": "The composition root is the only ring that names concrete adapters. Rule 15: where the import is a PURE function (codeindex/extract, astgrep, git/diff-parser), the fix is to move that module inward, not to thread it through the container; where it is a stateful client (tokenizer), inject it. WARN until repo-intel/{service,pipeline/*} and reviews/diff-loader.ts are resolved.",
+      "severity": "warn",
+      "from": {
+        "path": "^src/",
+        "pathNot": "^(src/platform/container\\.ts|src/adapters/)"
+      },
+      "to": { "path": "^src/adapters/" }
+    }
+  ],
+  "options": {
+    "doNotFollow": { "path": "node_modules" },
+    "tsConfig": { "fileName": "tsconfig.json" },
+    "tsPreCompilationDeps": true,
+    "exclude": { "path": "^clones/" }
+  }
+}

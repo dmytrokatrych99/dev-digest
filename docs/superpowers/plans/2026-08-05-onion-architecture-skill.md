@@ -22,6 +22,8 @@
 - **Do-not-touch zones hold:** no changes under `server/src/db/migrations/**` or `*/src/vendor/**`.
 - **Work in the isolated worktree, not the main checkout.** This plan executes in `.claude/worktrees/onion-architecture` on branch `worktree-onion-architecture`, based on `origin/main`. The main checkout is on `feat/agent-skills`, where another agent implements `specs/agent-skills.md` concurrently — that is why this branch exists and why its baseline differs from that one. Two habits carry over regardless, because this branch will eventually merge into a shared history: stage only the exact paths a task names (never `git add -A`, never `git commit -a`), and never `git checkout`/`git restore` a file to undo your own temporary edit — copy it aside and restore from the copy.
 - **The worktree has its own `node_modules`.** It is not shared with the main checkout. Already installed: `cd server && pnpm install`, `cd reviewer-core && npm ci` (reviewer-core uses npm, per the root `CLAUDE.md`). If `depcruise` is missing, that install is why.
+- **A fresh worktree needs `server/pnpm-workspace.yaml` filled in before any `pnpm <script>` works.** pnpm 11 writes it during install with literal `set this to true or false` placeholders, and until they are real booleans *every* `pnpm run` — `arch:check`, `typecheck`, `test` — dies in the pre-run deps check with `ERR_PNPM_IGNORED_BUILDS`, before the script itself is reached. The file is gitignored (local only), so a worktree never inherits it. Fix by copying the main checkout's version: `allowBuilds: {cpu-features, esbuild, protobufjs, ssh2}` all `true`. Symptom to recognise: the failure mentions `pnpm install` and `runDepsStatusCheck`, never your script.
+- **Never anchor an npm-package path with `^` in a dependency-cruiser rule.** With `node-linker=hoisted` a package resolves to `node_modules/<pkg>/`, but otherwise to `node_modules/.pnpm/<pkg>@<ver>/node_modules/<pkg>/`. An anchored `^node_modules/drizzle-orm` matches the first layout and silently matches nothing in the second — the rule passes and looks healthy. Match `node_modules/drizzle-orm/` unanchored instead. This bug shipped in the first draft of this plan and was caught only by the Step 5 fire-test.
 - **`description` frontmatter is third-person and ends with trigger terms**, matching the sibling's style. The trigger-term list is fixed in Task 3 and must not be trimmed.
 - **Three layers, never five.** The skill ships domain / application / infrastructure (plus the driving-adapter and composition-root roles). Adding a fourth or fifth ring contradicts the spec.
 
@@ -187,16 +189,16 @@ Expected: `EXIT=1`, and a per-rule breakdown matching this. Get the breakdown wi
 cd server && pnpm arch:check 2>&1 | grep -E "^\s+(error|warn)" | awk '{print $2}' | sed 's/:$//' | sort | uniq -c
 ```
 
-Baseline measured on this branch (`worktree-onion-architecture`, based on `origin/main`) — 18 violations (1 error, 17 warnings), 149 modules, 462 dependencies cruised:
+Baseline measured on this branch (`worktree-onion-architecture`, based on `origin/main`) — 22 violations (1 error, 21 warnings), 149 modules, 462 dependencies cruised:
 
 | Rule | Count | Files |
 |---|---|---|
 | `service-not-to-orm` | 1 error | `repos/helpers.ts → db/schema.ts` |
 | `service-not-to-composition-root` | 4 warn | `{repos,reviews,agents,repo-intel}/service.ts` |
-| `routes-not-to-db` | 4 warn | `{workspace,settings,pulls,polling}/routes.ts` |
+| `routes-not-to-db` | 8 warn | 4 files — `{workspace,settings,pulls,polling}/routes.ts` — each producing two edges, one to `db/schema.ts` and one to `drizzle-orm` |
 | `only-root-constructs-adapters` | 8 warn | `repo-intel/service.ts` (×2), `repo-intel/pipeline/{full,incremental}.ts` (×2 each), `pipeline/repo-map.ts`, `reviews/diff-loader.ts` |
 | `no-inter-module` | 1 warn | `repos/service.ts → repo-intel/constants.ts` |
-| `core-not-to-server` · `domain-not-to-infra` · `service-not-to-fastify` | 0 | already conformant |
+| `core-not-to-server` · `domain-not-to-infra` · `service-not-to-fastify` | 0 | already conformant — each proved live by the fire-test in Step 5 |
 
 **The counts drift; the rule names must not.** Judge the output by rule name, not by number: a new *file* under an existing `warn` is expected, a new *rule name* or any new `error` is not. If a rule reports something structurally unlike the rows above, it is too broad — narrow its `from.path`. Never silence it by deleting the rule.
 
@@ -227,11 +229,12 @@ probe() { # $1 = file, $2 = line to append, $3 = rule name to grep
 }
 
 probe src/modules/agents/service.ts "import { eq } from 'drizzle-orm'; void eq;" "service-not-to-orm.*agents/service"
+probe src/modules/agents/service.ts "import type { FastifyRequest } from 'fastify'; export type _X = FastifyRequest;" "service-not-to-fastify"
 probe ../reviewer-core/src/index.ts "import '../../server/src/platform/errors.js';" "core-not-to-server.*reviewer-core/src/index"
 probe src/vendor/shared/adapters.ts "import '../../platform/errors.js';" "domain-not-to-infra"
 ```
 
-Expected: each call prints `1` or more. A `0` means that rule can never fire — stop and fix the rule before continuing, because shipping it would give false confidence.
+Expected: each call prints `hits=1` or more. A `hits=0` means that rule can never fire — stop and fix the rule before continuing, because shipping it would give false confidence. This is not a theoretical check: `service-not-to-orm` returned `hits=0` on the first run here, because its package path was anchored with `^` and this worktree resolves `drizzle-orm` under `node_modules/.pnpm/`. See the last global constraint.
 
 - [ ] **Step 6: Confirm the three probe files are byte-identical to before**
 
