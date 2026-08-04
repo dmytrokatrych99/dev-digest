@@ -1364,7 +1364,10 @@ export function clampSkillBodies(
   const dropped: string[] = [];
   let total = 0;
   for (const skill of skills) {
-    if (total + skill.body.length <= max) {
+    // Prefix semantics, not best-fit: once one body does not fit, everything
+    // after it is dropped too. Skipping the oversized one and squeezing in a
+    // later, smaller one would silently reorder the rubric the user arranged.
+    if (dropped.length === 0 && total + skill.body.length <= max) {
       bodies.push(skill.body);
       total += skill.body.length;
     } else {
@@ -1439,7 +1442,8 @@ In `server/src/modules/reviews/run-executor.ts`, immediately after `const task =
       );
       if (skillBodies.length) runLog.info(`skills: ${skillBodies.length} attached`);
       if (droppedSkills.length) {
-        runLog.warn(`skills: over budget, dropped ${droppedSkills.join(', ')}`);
+        // RunLogger exposes info/tool/result/error/event — there is no `warn`.
+        runLog.info(`skills: over budget, dropped ${droppedSkills.join(', ')}`);
       }
 ```
 
