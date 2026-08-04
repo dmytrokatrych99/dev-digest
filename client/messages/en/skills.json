@@ -32,8 +32,33 @@
       "body": "It may have been deleted."
     },
     "editor": {
+      "tabs": { "config": "Config", "preview": "Preview", "versions": "Versions" },
       "config": {
+        "title": "Configuration",
+        "enabled": "Enabled",
+        "name": "Name",
+        "description": "Description",
+        "descriptionHint": "Write it as a directive — what this skill instructs the agent to do.",
+        "type": "Type",
+        "body": "Skill body",
+        "bodyHint": "Saving a changed body creates a new immutable version.",
+        "unsaved": "unsaved",
+        "save": "Save",
+        "saving": "Saving…",
+        "savedToast": "Skill saved (v{version})",
         "cancel": "Cancel"
+      },
+      "preview": { "caption": "Rendered as the reviewing agent receives it" },
+      "versions": {
+        "title": "Version history",
+        "subtitle": "{count} versions",
+        "current": "Current",
+        "diff": "Diff",
+        "hideDiff": "Hide diff",
+        "restore": "Restore",
+        "restoreConfirm": "Restore v{version}? This creates a new version with the old body.",
+        "restoredToast": "Restored to v{version}'s body (now v{newVersion})",
+        "noneYet": "No version history yet."
       }
     }
   },
