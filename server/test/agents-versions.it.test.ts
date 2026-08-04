@@ -175,4 +175,103 @@ d('GET /agents/:id/versions', () => {
     expect(await service.listVersions(defaultWs!, foreign.id)).toBeUndefined();
     expect(await service.getVersion(defaultWs!, foreign.id, 1)).toBeUndefined();
   });
+
+  it('linking skills bumps the agent version and snapshots the new order', async () => {
+    const app = await makeApp();
+    const created = await app.inject({ method: 'POST', url: '/agents', payload: createBody });
+    const agentId = created.json().id as string;
+    expect(created.json().skill_count).toBe(0);
+
+    const a = await app.inject({ method: 'POST', url: '/skills', payload: { name: 'sk-a', body: '# A' } });
+    const b = await app.inject({ method: 'POST', url: '/skills', payload: { name: 'sk-b', body: '# B' } });
+
+    await app.inject({
+      method: 'POST',
+      url: `/agents/${agentId}/skills`,
+      payload: { skill_ids: [a.json().id, b.json().id] },
+    });
+
+    const agent = (await app.inject({ method: 'GET', url: `/agents/${agentId}` })).json();
+    expect(agent.version).toBe(2);
+    expect(agent.skill_count).toBe(2);
+
+    const versions = (
+      await app.inject({ method: 'GET', url: `/agents/${agentId}/versions` })
+    ).json();
+    expect(versions[0].version).toBe(2);
+    expect(versions[0].config.skills).toEqual([a.json().id, b.json().id]);
+  });
+
+  it('re-saving the same ordered set does not bump the version', async () => {
+    const app = await makeApp();
+    const created = await app.inject({ method: 'POST', url: '/agents', payload: createBody });
+    const agentId = created.json().id as string;
+    const s = await app.inject({ method: 'POST', url: '/skills', payload: { name: 'sk-same', body: '# S' } });
+
+    await app.inject({
+      method: 'POST',
+      url: `/agents/${agentId}/skills`,
+      payload: { skill_ids: [s.json().id] },
+    });
+    const afterFirst = (await app.inject({ method: 'GET', url: `/agents/${agentId}` })).json();
+
+    await app.inject({
+      method: 'POST',
+      url: `/agents/${agentId}/skills`,
+      payload: { skill_ids: [s.json().id] },
+    });
+    const afterSecond = (await app.inject({ method: 'GET', url: `/agents/${agentId}` })).json();
+
+    expect(afterSecond.version).toBe(afterFirst.version);
+  });
+
+  it('deleting a skill does not bump the versions of the agents that used it', async () => {
+    const app = await makeApp();
+    const created = await app.inject({ method: 'POST', url: '/agents', payload: createBody });
+    const agentId = created.json().id as string;
+    const s = await app.inject({ method: 'POST', url: '/skills', payload: { name: 'sk-doomed', body: '# D' } });
+
+    await app.inject({
+      method: 'POST',
+      url: `/agents/${agentId}/skills`,
+      payload: { skill_ids: [s.json().id] },
+    });
+    const linked = (await app.inject({ method: 'GET', url: `/agents/${agentId}` })).json();
+
+    await app.inject({ method: 'DELETE', url: `/skills/${s.json().id}` });
+    const after = (await app.inject({ method: 'GET', url: `/agents/${agentId}` })).json();
+
+    // The cascade removes the link, but nothing the agent was configured with was
+    // renamed or rewritten — a delete must not fan out N version bumps.
+    expect(after.version).toBe(linked.version);
+    expect(after.skill_count).toBe(0);
+  });
+
+  it('reordering the same skills does bump the version', async () => {
+    const app = await makeApp();
+    const created = await app.inject({ method: 'POST', url: '/agents', payload: createBody });
+    const agentId = created.json().id as string;
+    const a = await app.inject({ method: 'POST', url: '/skills', payload: { name: 'ord-a', body: '# A' } });
+    const b = await app.inject({ method: 'POST', url: '/skills', payload: { name: 'ord-b', body: '# B' } });
+
+    await app.inject({
+      method: 'POST',
+      url: `/agents/${agentId}/skills`,
+      payload: { skill_ids: [a.json().id, b.json().id] },
+    });
+    const before = (await app.inject({ method: 'GET', url: `/agents/${agentId}` })).json().version;
+
+    await app.inject({
+      method: 'POST',
+      url: `/agents/${agentId}/skills`,
+      payload: { skill_ids: [b.json().id, a.json().id] },
+    });
+    const after = (await app.inject({ method: 'GET', url: `/agents/${agentId}` })).json();
+
+    expect(after.version).toBe(before + 1);
+    const versions = (
+      await app.inject({ method: 'GET', url: `/agents/${agentId}/versions` })
+    ).json();
+    expect(versions[0].config.skills).toEqual([b.json().id, a.json().id]);
+  });
 });

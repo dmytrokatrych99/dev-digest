@@ -8,8 +8,12 @@ import type { AgentRow, AgentVersionRow } from './repository.js';
  * implementations.
  */
 
-/** Map a persisted agent row to the public `Agent` DTO. */
-export function toAgentDto(row: AgentRow): Agent {
+/**
+ * Map a persisted agent row to the public `Agent` DTO. `skillCount` comes from
+ * a separate grouped query (a row cannot know it), and defaults to 0 so every
+ * existing caller keeps compiling and simply reports no skills.
+ */
+export function toAgentDto(row: AgentRow, skillCount = 0): Agent {
   return {
     id: row.id,
     name: row.name,
@@ -23,7 +27,7 @@ export function toAgentDto(row: AgentRow): Agent {
     strategy: row.strategy as ReviewStrategy,
     ci_fail_on: row.ciFailOn as CiFailOn,
     repo_intel: row.repoIntel,
-    skill_count: 0,
+    skill_count: skillCount,
   };
 }
 

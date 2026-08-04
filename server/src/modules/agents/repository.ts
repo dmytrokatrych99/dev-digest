@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import * as t from '../../db/schema.js';
 import type { CiFailOn, Provider, ReviewStrategy } from '@devdigest/shared';
@@ -145,24 +145,25 @@ export class AgentsRepository {
     return row;
   }
 
+  /** The immutable config shape stored in agent_versions. */
+  private configJsonFor(row: AgentRow, skillIds: string[]) {
+    return {
+      provider: row.provider,
+      model: row.model,
+      system_prompt: row.systemPrompt,
+      output_schema: row.outputSchema,
+      strategy: row.strategy,
+      ci_fail_on: row.ciFailOn,
+      repo_intel: row.repoIntel,
+      skills: skillIds,
+    };
+  }
+
   private async snapshotVersion(row: AgentRow, version: number): Promise<void> {
     const skills = await this.skillIdsForAgent(row.id);
     await this.db
       .insert(t.agentVersions)
-      .values({
-        agentId: row.id,
-        version,
-        configJson: {
-          provider: row.provider,
-          model: row.model,
-          system_prompt: row.systemPrompt,
-          output_schema: row.outputSchema,
-          strategy: row.strategy,
-          ci_fail_on: row.ciFailOn,
-          repo_intel: row.repoIntel,
-          skills,
-        },
-      })
+      .values({ agentId: row.id, version, configJson: this.configJsonFor(row, skills) })
       .onConflictDoNothing();
   }
 
@@ -232,5 +233,81 @@ export class AgentsRepository {
     await this.db
       .insert(t.agentSkills)
       .values(skillIds.map((skillId, i) => ({ agentId, skillId, order: i })));
+  }
+
+  /**
+   * Replace an agent's linked skills and record the change as a new config
+   * version. The linked set is part of the agent's configuration, so a snapshot
+   * that did not move when the links did would misreport what version N was.
+   * An identical ordered set is a no-op — visiting the Skills tab and saving
+   * without changing anything must not inflate the history.
+   *
+   * The deciding read (is this set actually different, what is the next
+   * version) happens INSIDE the transaction, under a `FOR UPDATE` row lock on
+   * `agents` — the same pattern `SkillsRepository.update` uses and for the same
+   * reason: without the lock, two concurrent writers could both read the same
+   * starting version, both compute the same `nextVersion`, and race on the
+   * `agent_versions` insert.
+   */
+  async setSkillsVersioned(
+    workspaceId: string,
+    agentId: string,
+    skillIds: string[],
+  ): Promise<AgentRow | undefined> {
+    return this.db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(t.agents)
+        .where(and(eq(t.agents.workspaceId, workspaceId), eq(t.agents.id, agentId)))
+        .for('update');
+      if (!existing) return undefined;
+
+      const beforeRows = await tx
+        .select({ skillId: t.agentSkills.skillId })
+        .from(t.agentSkills)
+        .where(eq(t.agentSkills.agentId, agentId))
+        .orderBy(asc(t.agentSkills.order));
+      const before = beforeRows.map((r) => r.skillId);
+      const unchanged =
+        before.length === skillIds.length && before.every((id, i) => id === skillIds[i]);
+      if (unchanged) return existing;
+
+      const nextVersion = existing.version + 1;
+
+      await tx.delete(t.agentSkills).where(eq(t.agentSkills.agentId, agentId));
+      if (skillIds.length > 0) {
+        await tx
+          .insert(t.agentSkills)
+          .values(skillIds.map((skillId, i) => ({ agentId, skillId, order: i })));
+      }
+      const [row] = await tx
+        .update(t.agents)
+        .set({ version: nextVersion })
+        .where(and(eq(t.agents.workspaceId, workspaceId), eq(t.agents.id, agentId)))
+        .returning();
+      // No .onConflictDoNothing(): under the row lock a collision here can
+      // only mean a real bug, and it should abort the transaction, not vanish
+      // silently.
+      await tx.insert(t.agentVersions).values({
+        agentId,
+        version: nextVersion,
+        configJson: this.configJsonFor(row!, skillIds),
+      });
+      return row;
+    });
+  }
+
+  /** Linked-skill counts for a page of agents — one grouped query, not one per agent. */
+  async skillCounts(agentIds: string[]): Promise<Map<string, number>> {
+    if (agentIds.length === 0) return new Map();
+    const rows = await this.db
+      .select({
+        agentId: t.agentSkills.agentId,
+        n: sql<number>`cast(count(*) as int)`,
+      })
+      .from(t.agentSkills)
+      .where(inArray(t.agentSkills.agentId, agentIds))
+      .groupBy(t.agentSkills.agentId);
+    return new Map(rows.map((r) => [r.agentId, r.n]));
   }
 }

@@ -57,12 +57,15 @@ export class AgentsService {
 
   async list(workspaceId: string): Promise<Agent[]> {
     const rows = await this.repo.list(workspaceId);
-    return rows.map(toAgentDto);
+    const counts = await this.repo.skillCounts(rows.map((r) => r.id));
+    return rows.map((row) => toAgentDto(row, counts.get(row.id) ?? 0));
   }
 
   async get(workspaceId: string, id: string): Promise<Agent | undefined> {
     const row = await this.repo.getById(workspaceId, id);
-    return row ? toAgentDto(row) : undefined;
+    if (!row) return undefined;
+    const counts = await this.repo.skillCounts([row.id]);
+    return toAgentDto(row, counts.get(row.id) ?? 0);
   }
 
   /** Delete an agent (and its versions/skill-links, via cascade). */
@@ -150,13 +153,13 @@ export class AgentsService {
     agentId: string,
     skillIds: string[],
   ): Promise<AgentSkillLink[] | undefined> {
-    const agent = await this.repo.getById(workspaceId, agentId);
-    if (!agent) return undefined;
-    await this.repo.setSkills(agentId, skillIds);
+    const row = await this.repo.setSkillsVersioned(workspaceId, agentId, skillIds);
+    if (!row) return undefined;
     return this.skillLinks(agentId);
   }
 
-  /** Link a single skill (append or set order) — additive to existing links. */
+  /** Append one skill (or move it) — expressed as a full ordered set so the
+   *  version bump and the snapshot follow the same single path. */
   async linkSkill(
     workspaceId: string,
     agentId: string,
@@ -165,9 +168,12 @@ export class AgentsService {
   ): Promise<AgentSkillLink[] | undefined> {
     const agent = await this.repo.getById(workspaceId, agentId);
     if (!agent) return undefined;
-    const existing = await this.repo.linkedSkills(agentId);
-    const resolvedOrder = order ?? existing.length;
-    await this.repo.linkSkill(agentId, skillId, resolvedOrder);
+    const current = await this.repo.skillIdsForAgent(agentId);
+    const without = current.filter((id) => id !== skillId);
+    const at = order ?? without.length;
+    const next = [...without.slice(0, at), skillId, ...without.slice(at)];
+    const row = await this.repo.setSkillsVersioned(workspaceId, agentId, next);
+    if (!row) return undefined;
     return this.skillLinks(agentId);
   }
 
