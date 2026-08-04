@@ -17,16 +17,20 @@ export function FindingsPanel({
   prId,
   repoFullName,
   headSha,
+  initialSeverity = null,
 }: {
   findings: FindingRecord[];
   prId: string;
   repoFullName?: string | null;
   headSha?: string | null;
+  /** Severity preselected from `?severity=` (deep-link from the PR list). A run
+   *  with none of that level falls back to "all" via the effect below. */
+  initialSeverity?: Severity | null;
 }) {
   const t = useTranslations("prReview");
   const action = useFindingAction();
   const [hideLow, setHideLow] = React.useState(false);
-  const [severity, setSeverity] = React.useState<Severity | null>(null);
+  const [severity, setSeverity] = React.useState<Severity | null>(initialSeverity);
   const [focusIdx, setFocusIdx] = React.useState(0);
 
   // Counted after the confidence filter but before the severity one: the first

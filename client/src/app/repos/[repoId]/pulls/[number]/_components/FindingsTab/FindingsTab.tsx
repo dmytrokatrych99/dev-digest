@@ -6,11 +6,13 @@ import { RunStatus } from "../RunStatus";
 import { RunHistory } from "../RunHistory/RunHistory";
 import { ReviewRunAccordion } from "../ReviewRunAccordion";
 import { s } from "./styles";
-import type { FindingRecord, ReviewRecord, RunSummary, PrCommit } from "@devdigest/shared";
+import type { FindingRecord, ReviewRecord, RunSummary, PrCommit, Severity } from "@devdigest/shared";
 import type { UseMutationResult } from "@tanstack/react-query";
 
 interface FindingsTabProps {
   prId: string | null;
+  /** Severity preselected from `?severity=` (deep-link from the PR list). */
+  initialSeverity?: Severity | null;
   liveRunIds: string[];
   reviewRunning: boolean;
   lethalTrifecta: FindingRecord[];
@@ -28,6 +30,7 @@ interface FindingsTabProps {
 
 export function FindingsTab({
   prId,
+  initialSeverity = null,
   liveRunIds,
   reviewRunning,
   lethalTrifecta,
@@ -167,6 +170,7 @@ export function FindingsTab({
             headSha={headSha}
             targetRunId={target?.runId ?? null}
             targetNonce={target?.n ?? 0}
+            initialSeverity={initialSeverity}
           />
         ))
       )}
