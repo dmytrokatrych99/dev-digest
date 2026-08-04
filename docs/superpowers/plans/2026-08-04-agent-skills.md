@@ -2825,7 +2825,11 @@ export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => 
     <Drawer onClose={onClose} title={t("drawer.title")} subtitle={t("drawer.subtitle")}>
       <Tabs
         tabs={[
-          { key: "create", label: t("file.import") },
+          // NOT t("file.import"): that is the submit button's label ("Import
+          // skill"), and Tabs renders every tab button regardless of selection, so
+          // reusing it puts the same text on a tab and on the primary button at
+          // once — ambiguous to a test and confusing to a reader.
+          { key: "create", label: t("drawer.tabs.create") },
           { key: "file", label: t("drawer.tabs.file") },
         ]}
         value={tab}
@@ -2883,7 +2887,15 @@ export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => 
 }
 ```
 
-The `detail.editor.config.cancel` key arrives with Task 11's i18n block; add that block now if it is not there yet so this component's copy resolves.
+Two i18n keys are this task's to add, because nothing else in `skills.json` covers them:
+
+```json
+// under "drawer" → "tabs", beside the existing file/url/community entries
+"create": "Create",
+// under a new "detail" → "editor" → "config" object (Task 11 extends this same
+// block, so keep it mergeable rather than replacing it later)
+"cancel": "Cancel",
+```
 
 - [ ] **Step 4: Run it to verify it passes**
 
