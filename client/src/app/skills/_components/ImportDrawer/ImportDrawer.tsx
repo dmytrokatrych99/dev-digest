@@ -77,8 +77,8 @@ export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => 
       <div style={s.body}>
         <FormField label={t("file.nameLabel")} hint={t("file.nameHint")}>
           <TextInput
-            value={tab === "file" ? (preview?.name ?? name) : name}
-            onChange={setName}
+            value={preview ? preview.name : name}
+            onChange={preview ? (v) => setPreview({ ...preview, name: v }) : setName}
             placeholder={t("file.namePlaceholder")}
           />
         </FormField>

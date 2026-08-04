@@ -69,4 +69,27 @@ describe("ImportDrawer", () => {
       );
     });
   });
+
+  it("sends an edited name, not the parsed one, when Save is clicked", async () => {
+    renderDrawer();
+    fireEvent.click(screen.getByText("From file"));
+    fireEvent.change(
+      screen.getByPlaceholderText("# Rule\nDescribe the rule…", { collapseWhitespace: false }),
+      { target: { value: "# Imported rule" } },
+    );
+    fireEvent.click(screen.getByText("Import skill"));
+    await screen.findByText("front-matter stripped");
+
+    // Queried by placeholder rather than role/label so this can never drift onto
+    // the body textarea, which shares the same "Skill body (Markdown)" label text
+    // pattern in the surrounding FormField.
+    fireEvent.change(screen.getByPlaceholderText("pr-quality-rubric"), {
+      target: { value: "renamed-rule" },
+    });
+    fireEvent.click(await screen.findByText("Save"));
+
+    await waitFor(() => {
+      expect(createSkill).toHaveBeenCalledWith(expect.objectContaining({ name: "renamed-rule" }));
+    });
+  });
 });
