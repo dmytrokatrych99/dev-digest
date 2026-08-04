@@ -60,13 +60,13 @@
     },
     {
       "name": "only-root-constructs-adapters",
-      "comment": "The composition root is the only ring that names concrete adapters. Rule 15: where the import is a PURE function (codeindex/extract, astgrep, git/diff-parser), the fix is to move that module inward, not to thread it through the container; where it is a stateful client (tokenizer), inject it. WARN until repo-intel/{service,pipeline/*} and reviews/diff-loader.ts are resolved.",
+      "comment": "The composition root is the only ring that names concrete adapters. Rule 15: where the import is a PURE function (codeindex/extract, astgrep, git/diff-parser), the fix is to move that module inward, not to thread it through the container. type-only is excluded because a type import CONSTRUCTS nothing — e.g. repo-intel/pipeline/repo-map.ts imports the Tokenizer PORT, which happens to be declared next to its implementation in adapters/tokenizer/index.ts (:16 interface, :25 class); depending on a port is the rule working, not failing. WARN until repo-intel/{service,pipeline/{full,incremental}} and reviews/diff-loader.ts are resolved.",
       "severity": "warn",
       "from": {
         "path": "^src/",
         "pathNot": "^(src/platform/container\\.ts|src/adapters/)"
       },
-      "to": { "path": "^src/adapters/" }
+      "to": { "path": "^src/adapters/", "dependencyTypesNot": ["type-only"] }
     }
   ],
   "options": {
