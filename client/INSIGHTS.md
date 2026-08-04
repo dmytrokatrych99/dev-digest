@@ -63,3 +63,19 @@ panel that is one named step — `confidentFindings()` — feeding both
 `countBySeverity()` and the list, which is what makes "the number on the chip
 equals the rows a click produces" testable as a single invariant.
 **Evidence:** client/src/app/repos/[repoId]/pulls/[number]/_components/FindingsPanel/helpers.ts:9
+
+## 2026-08-04 — the `@/` alias exists, but the majority import style ignores it
+**Rubric:** codebase-pattern
+**What happened:** `tsconfig.json` has declared `"@/*": ["./src/*"]` since the
+start, yet the tree carries ~50 imports with three or more `../` segments against
+only ~22 alias imports. Route-colocated components are the worst case: a
+component seven levels under `src/app` reaches `src/lib` through seven `../`.
+Nothing lints this, so a new file that copies its neighbours inherits the deep
+relative path and silently reinforces the wrong side.
+**Insight:** Use `@/…` for every import that leaves the current route subtree
+(`@/lib/hooks`, `@/components/app-shell`); keep relative paths only for siblings
+inside the same folder (`./helpers`, `./constants`) — and never route a sibling
+import through the folder's own `index.ts`. Deep relative chains break on any
+route rename, which is exactly what App Router folders do when a URL changes;
+the counts above mean "match the surrounding file" is misleading advice here.
+**Evidence:** client/src/app/repos/[repoId]/pulls/[number]/_components/FindingCard/FindingCard.tsx:23 (7 levels) vs client/tsconfig.json:23; `grep -rE 'from "(\.\./){3,}' client/src | wc -l`
