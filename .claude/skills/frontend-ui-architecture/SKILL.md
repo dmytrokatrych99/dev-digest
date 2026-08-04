@@ -1,8 +1,8 @@
 ---
 name: frontend-ui-architecture
-description: "Decides where frontend code belongs — folder layout, module boundaries, and file placement for React/Next.js UIs. Use when creating a new component, page, hook or util and unsure where to put it; when a component or file has grown and needs splitting; when placing constants, types, helpers, styles, tests or business logic; when reviewing or refactoring folder structure; or when a feature must not leak into another. Covers colocation, feature-based layout, layer/import direction, public APIs, barrel files, and naming. Trigger terms: project structure, folder structure, where to put, code organization, architecture, module boundaries, feature folder, colocation, shared components, utils, constants, barrel file."
+description: "Decides where frontend code belongs — folder layout, module boundaries, and file placement for React/Next.js UIs. Use when creating a new component, page, hook or util and unsure where to put it; when a component or file has grown and needs splitting; when placing constants, types, helpers, styles, tests or business logic; when deciding where the server/client boundary sits in a Next.js App Router app, where data access and Server Actions live, or whether to add a route handler; when reviewing or refactoring folder structure; or when a feature must not leak into another. Covers colocation, feature-based layout, layer/import direction, public APIs, barrel files, naming, and App Router architecture. Trigger terms: project structure, folder structure, where to put, code organization, architecture, module boundaries, feature folder, colocation, shared components, utils, constants, barrel file, use client boundary, data access layer, server actions placement."
 metadata:
-  version: 1.0.0
+  version: 1.1.0
   updated: 2026-08-04
   tags: architecture, code-organization, react, nextjs, folder-structure, boundaries
 ---
@@ -18,7 +18,8 @@ Sources and rationale: [README.md](README.md).
 |---|---|
 | Where does this file go? How is it split? What may it import? | **this skill** |
 | What goes *inside* a component — hooks, derived state, memo, keys | `react-best-practices` |
-| RSC/App Router mechanics — `"use client"`, streaming, metadata | `next-best-practices` |
+| App Router *mechanics* — what may cross the RSC boundary, streaming, metadata, caching | `next-best-practices` |
+| Where the server/client boundary *sits*, and where data access lives | **this skill** |
 | Where a test file goes | this skill · how to write it → `react-testing-library` |
 
 Never restate rules from those skills. Placement only.
@@ -154,6 +155,30 @@ Rules:
 - Business logic must not live in a shared UI component. `Button` must not know
   what a review is.
 - If a hook exists only to call another hook and rename its result, delete it.
+
+## Server/client boundary (Next.js App Router)
+
+Where the boundary *sits* is an architecture decision — one this skill owns.
+
+- `"use client"` marks a **file**, not a component: everything that file imports
+  joins the client bundle. Push the directive to the leaves; a layout with one
+  interactive search box stays a Server Component.
+- Interactive shells (modal, tabs, drawer) take `children` instead of importing
+  their content — components passed as props stay server-rendered.
+- Providers are client components rendered from a server layout: wrap `{children}`,
+  never `<html>`, and place each at the shallowest route that needs it.
+- Data access belongs in one server-only module (a Data Access Layer), not in
+  pages: it does the authorization check and returns DTOs. Nothing outside it
+  reads a DB client or a non-`NEXT_PUBLIC_` env var. Mark it `import 'server-only'`.
+- Server Actions are public POST endpoints: keep them thin, re-check auth *and*
+  resource ownership inside, delegate to the DAL, return DTOs.
+- `app/api/**/route.ts` exists for callers outside your app — webhooks, OAuth
+  callbacks, non-browser clients. Your own React tree does not need it.
+- `page.tsx` composes; it holds no business rules.
+
+Full treatment — data-access approaches, boundary enforcement, layout/page/template
+split, route tree vs feature layer, audit checklist:
+[reference/nextjs.md](reference/nextjs.md).
 
 ## Constants, config, and naming
 

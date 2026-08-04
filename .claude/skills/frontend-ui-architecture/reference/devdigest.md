@@ -83,6 +83,31 @@ neighbours unless there is a reason.
 - `src/vendor/shared` is a **trimmed** mirror of the server's copy — a field
   added server-side does not appear here until it is copied across deliberately.
 
+## The server/client boundary here
+
+This app deliberately sits at one end of the App Router spectrum, and the general
+Next.js rules land differently because of it:
+
+- **No Data Access Layer, and none is wanted.** All state lives behind the Fastify
+  API; the client reaches it through TanStack Query hooks over REST. There is no
+  DB client, no ORM and no secret in this module — so the "only the DAL reads
+  `process.env`" rule reduces to "only `src/lib/api.ts` reads
+  `NEXT_PUBLIC_API_BASE`".
+- **No Server Actions and no `app/api/**/route.ts`.** Mutations are `POST`s to the
+  Fastify server through a mutation hook. Do not introduce either as a shortcut —
+  it would put a second backend inside the client module and break the rule that
+  `client/` owns no state.
+- **`"use client"` is the norm, not the exception** (~51 files). The leaf-level
+  placement advice still holds for anything new, but a server component added into
+  this tree is a deviation that needs a reason.
+- What *does* apply unchanged: interactive shells take `children`; providers wrap
+  `{children}` in the root layout (`src/lib/providers.tsx`, `theme.tsx`,
+  `toast.tsx`) and sit as deep as the routes that need them allow; `page.tsx`
+  composes and holds no business rules.
+
+If the module ever gains direct data access, the DAL rules in
+[nextjs.md](nextjs.md) apply from the first query, not later.
+
 ## Constants, helpers, styles
 
 - Colocate in the component folder first; that is what `constants.ts` /
