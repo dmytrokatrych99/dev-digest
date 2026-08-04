@@ -6,7 +6,7 @@ import * as schema from '../../db/schema.js';
 import type { AgentRow } from '../../db/rows.js';
 import type { ReviewRepository, FindingRow, PullRow, ReviewRow } from './repository.js';
 import { REVIEW_STRATEGY } from './constants.js';
-import { taskLine } from './helpers.js';
+import { taskLine, clampSkillBodies } from './helpers.js';
 import { loadDiff } from './diff-loader.js';
 
 /** Thrown by a run when the user cancels it mid-flight (between map files). */
@@ -183,6 +183,22 @@ export class ReviewRunExecutor {
 
       const task = taskLine(pull) + rankNote;
 
+      // Skills are text: their bodies are the only thing that reaches the model,
+      // in the order the user linked them. Disabled skills are the kill switch.
+      const linked = await this.container.agentsRepo.linkedSkills(agent.id);
+      const { bodies: skillBodies, dropped: droppedSkills } = clampSkillBodies(
+        linked
+          .filter((l) => l.skill.enabled)
+          .map((l) => ({ name: l.skill.name, body: l.skill.body })),
+      );
+      if (skillBodies.length) runLog.info(`skills: ${skillBodies.length} attached`);
+      if (droppedSkills.length) {
+        // RunLogger has no `warn` kind (info/tool/result/error only) — matches
+        // this file's existing convention of logging degraded-but-non-fatal
+        // conditions (e.g. repoIntel failures above) via `.info`.
+        runLog.info(`skills: over budget, dropped ${droppedSkills.join(', ')}`);
+      }
+
       // ---- Engine: assemble → single-pass → grounding -----------------------
       // The pure review pipeline lives in @devdigest/reviewer-core (shared with
       // the CI runner). The service owns only I/O: repo-intel context resolution
@@ -200,6 +216,9 @@ export class ReviewRunExecutor {
         ...(callersDigest ? { callers: callersDigest } : {}),
         // T3 — repo skeleton, same omit-when-empty contract.
         ...(repoMap ? { repoMap } : {}),
+        // Linked skill bodies, in link order; omitted (not an empty array) when
+        // the agent has no enabled links so the prompt stays byte-identical.
+        ...(skillBodies.length ? { skills: skillBodies } : {}),
         // PR author's description/body — untrusted; assemblePrompt wraps +
         // truncates it. Omitted when the PR has no body.
         ...(pull.body ? { prDescription: pull.body } : {}),
