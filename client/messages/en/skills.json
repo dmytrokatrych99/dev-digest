@@ -30,12 +30,18 @@
     "notFound": {
       "title": "Skill not found",
       "body": "It may have been deleted."
+    },
+    "editor": {
+      "config": {
+        "cancel": "Cancel"
+      }
     }
   },
   "drawer": {
     "title": "Add a skill",
     "subtitle": "Import from a file, a URL, or search vetted community skills",
     "tabs": {
+      "create": "Create",
       "file": "From file",
       "url": "From URL",
       "community": "Community"

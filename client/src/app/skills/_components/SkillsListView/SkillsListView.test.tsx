@@ -12,13 +12,15 @@ const SKILLS: Skill[] = [
   { id: "s2", name: "mocking-boundaries", description: "Mock at the boundary", type: "convention", source: "manual", body: "#", enabled: true, version: 1, evidence_files: null },
 ];
 
-// Only useSkills and useDeleteSkill are reachable: SkillsListView calls useSkills
-// directly, and SkillCard calls useDeleteSkill. useCreateSkill/useImportSkillPreview
-// are not reachable through the ImportDrawer stub (it ignores its props and
-// renders null), so mocking them here would be dead weight — omitted.
+// useSkills is called by SkillsListView, useDeleteSkill by SkillCard. Task 10 made
+// ImportDrawer a real component that calls useImportSkillPreview/useCreateSkill
+// unconditionally (hooks can't be called conditionally, so this happens even while
+// the drawer is closed) — both need a stub here or the render throws.
 vi.mock("../../../../lib/hooks/skills", () => ({
   useSkills: () => ({ data: SKILLS, isLoading: false, isError: false, refetch: vi.fn() }),
   useDeleteSkill: () => ({ mutate: vi.fn(), isPending: false }),
+  useImportSkillPreview: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCreateSkill: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 // The real AppShell is mounted (not stubbed) so this test also covers the new

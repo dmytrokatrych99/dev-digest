@@ -1,0 +1,72 @@
+import { describe, it, expect, afterEach, vi } from "vitest";
+// `@testing-library/user-event` is deliberately NOT used anywhere in this repo —
+// it is not a dependency. Interaction goes through `fireEvent`, which ships with
+// @testing-library/react. Note the semantic difference: fireEvent.change REPLACES
+// the value, so pass the full intended text rather than the delta.
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import messages from "../../../../../messages/en/skills.json";
+
+const importPreview = vi.fn(async () => ({
+  name: "Imported rule",
+  description: "Be careful.",
+  type: "custom" as const,
+  body: "# Imported rule\nBe careful.",
+  warnings: ["front-matter stripped"],
+}));
+const createSkill = vi.fn(async () => ({ id: "s9" }));
+
+vi.mock("../../../../lib/hooks/skills", () => ({
+  useImportSkillPreview: () => ({ mutateAsync: importPreview, isPending: false }),
+  useCreateSkill: () => ({ mutateAsync: createSkill, isPending: false }),
+}));
+
+import { ImportDrawer } from "./ImportDrawer";
+
+afterEach(cleanup);
+
+function renderDrawer() {
+  return render(
+    <NextIntlClientProvider locale="en" messages={{ skills: messages }}>
+      <ImportDrawer open onClose={() => {}} />
+    </NextIntlClientProvider>,
+  );
+}
+
+describe("ImportDrawer", () => {
+  it("parses pasted content and shows the warnings", async () => {
+    renderDrawer();
+    fireEvent.click(screen.getByText("From file"));
+    fireEvent.change(
+      screen.getByPlaceholderText("# Rule\nDescribe the rule…", { collapseWhitespace: false }),
+      { target: { value: "# Imported rule" } },
+    );
+    fireEvent.click(screen.getByText("Import skill"));
+
+    expect(await screen.findByText("front-matter stripped")).toBeInTheDocument();
+    expect(importPreview).toHaveBeenCalledWith(
+      expect.objectContaining({ content: "# Imported rule" }),
+    );
+  });
+
+  it("saves the preview through POST /skills, not the import endpoint", async () => {
+    renderDrawer();
+    fireEvent.click(screen.getByText("From file"));
+    fireEvent.change(
+      screen.getByPlaceholderText("# Rule\nDescribe the rule…", { collapseWhitespace: false }),
+      { target: { value: "# Imported rule" } },
+    );
+    fireEvent.click(screen.getByText("Import skill"));
+    fireEvent.click(await screen.findByText("Save"));
+
+    // Save's handler awaits create.mutateAsync and then calls reset()/onClose(),
+    // both of which land after this click's own act() scope has already closed.
+    // waitFor keeps polling inside act() until those trailing state updates have
+    // settled, so the assertion below never races them into a warning.
+    await waitFor(() => {
+      expect(createSkill).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Imported rule", body: "# Imported rule\nBe careful." }),
+      );
+    });
+  });
+});
