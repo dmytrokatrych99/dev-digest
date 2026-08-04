@@ -20,7 +20,8 @@
 - **Every `path:line` citation must be verified against the working tree before it is written.** Use `sed -n '<line>p' <file>` and paste what is actually there. A stale line number in `reference/devdigest.md` is a plan failure.
 - **Fix-on-touch, never a mass refactor.** No task may rewrite a route, a service or a repository beyond the single one-line type-import fix in Task 2.
 - **Do-not-touch zones hold:** no changes under `server/src/db/migrations/**` or `*/src/vendor/**`.
-- **This worktree may be shared with another agent on the same branch.** At the time of writing, the agent-skills feature (`specs/agent-skills.md`) was being implemented concurrently on `feat/agent-skills`, interleaving commits with this plan's. Consequences, and they are not optional: stage only the exact paths a task names — never `git add -A`, never `git commit -a`; never `git checkout`/`git restore` a file to undo your own temporary edit (copy it aside and restore from the copy); and re-run `pnpm arch:check` immediately before judging its output, since the baseline moves as their module lands.
+- **Work in the isolated worktree, not the main checkout.** This plan executes in `.claude/worktrees/onion-architecture` on branch `worktree-onion-architecture`, based on `origin/main`. The main checkout is on `feat/agent-skills`, where another agent implements `specs/agent-skills.md` concurrently — that is why this branch exists and why its baseline differs from that one. Two habits carry over regardless, because this branch will eventually merge into a shared history: stage only the exact paths a task names (never `git add -A`, never `git commit -a`), and never `git checkout`/`git restore` a file to undo your own temporary edit — copy it aside and restore from the copy.
+- **The worktree has its own `node_modules`.** It is not shared with the main checkout. Already installed: `cd server && pnpm install`, `cd reviewer-core && npm ci` (reviewer-core uses npm, per the root `CLAUDE.md`). If `depcruise` is missing, that install is why.
 - **`description` frontmatter is third-person and ends with trigger terms**, matching the sibling's style. The trigger-term list is fixed in Task 3 and must not be trimmed.
 - **Three layers, never five.** The skill ships domain / application / infrastructure (plus the driving-adapter and composition-root roles). Adding a fourth or fifth ring contradicts the spec.
 
@@ -186,24 +187,31 @@ Expected: `EXIT=1`, and a per-rule breakdown matching this. Get the breakdown wi
 cd server && pnpm arch:check 2>&1 | grep -E "^\s+(error|warn)" | awk '{print $2}' | sed 's/:$//' | sort | uniq -c
 ```
 
-Baseline measured at the time of writing — 20 violations (1 error, 19 warnings), 153 modules, 479 dependencies cruised:
+Baseline measured on this branch (`worktree-onion-architecture`, based on `origin/main`) — 18 violations (1 error, 17 warnings), 149 modules, 462 dependencies cruised:
 
 | Rule | Count | Files |
 |---|---|---|
 | `service-not-to-orm` | 1 error | `repos/helpers.ts → db/schema.ts` |
-| `service-not-to-composition-root` | 5 warn | `{repos,reviews,agents,repo-intel,skills}/service.ts` |
+| `service-not-to-composition-root` | 4 warn | `{repos,reviews,agents,repo-intel}/service.ts` |
 | `routes-not-to-db` | 4 warn | `{workspace,settings,pulls,polling}/routes.ts` |
 | `only-root-constructs-adapters` | 8 warn | `repo-intel/service.ts` (×2), `repo-intel/pipeline/{full,incremental}.ts` (×2 each), `pipeline/repo-map.ts`, `reviews/diff-loader.ts` |
-| `no-inter-module` | 2 warn | `repos/service.ts → repo-intel/constants.ts`, `pulls/routes.ts → reviews/helpers.ts` |
+| `no-inter-module` | 1 warn | `repos/service.ts → repo-intel/constants.ts` |
 | `core-not-to-server` · `domain-not-to-infra` · `service-not-to-fastify` | 0 | already conformant |
 
-**The counts drift; the rule names must not.** `modules/skills/` is mid-implementation under `specs/agent-skills.md` and grew a `service.ts` between two runs while this plan was being written. Judge the output by rule name, not by number: a new *file* appearing under an existing `warn` is expected, a new *rule name* or any new `error` is not. If a rule reports something structurally unlike the rows above, it is too broad — narrow its `from.path`. Never silence it by deleting the rule.
+**The counts drift; the rule names must not.** Judge the output by rule name, not by number: a new *file* under an existing `warn` is expected, a new *rule name* or any new `error` is not. If a rule reports something structurally unlike the rows above, it is too broad — narrow its `from.path`. Never silence it by deleting the rule.
+
+The drift is not hypothetical. The same eight rules were also run against `feat/agent-skills`, which carries the in-flight agent-skills feature, and reported **20** violations instead of 18 — two more, both introduced by that feature:
+
+- `service-not-to-composition-root` gains `modules/skills/service.ts` — the new module repeats the existing `constructor(private container: Container)` pattern, which is expected and is exactly what fix-on-touch covers.
+- `no-inter-module` gains `pulls/routes.ts → reviews/helpers.ts`, an import that **does not exist on `origin/main`**. This one is fresh drift: a route in one module reaching into another module's helpers, added while the rule did not yet exist to catch it.
+
+That second one is the argument for this whole task in one line — the rule set catches new violations, not just historical ones. When this branch merges after agent-skills, expect the baseline to become the 20-violation set; that is the correct outcome, not a regression.
 
 - [ ] **Step 5: Prove the three zero-violation rules are actually live**
 
 A rule with no baseline violations and no fire-test is indistinguishable from a rule that can never match. So inject one violation per rule and confirm each is caught.
 
-**Never use `git checkout` to undo the injection.** Another agent may be working in this same worktree on the same branch with uncommitted edits to these exact files — `modules/agents/service.ts` and `vendor/shared/**` are in the agent-skills feature's path — and `git checkout` would destroy that work silently. Back up byte-for-byte and restore from the backup instead, so the undo cannot touch anything but the injected line:
+**Never use `git checkout` to undo the injection.** One of the three files is under `src/vendor/**`, a do-not-touch zone, and `git checkout` on a path is indiscriminate: it discards every uncommitted change to that file, not just the line you appended. Back up byte-for-byte and restore from the backup instead, so the undo cannot touch anything but the injected line:
 
 ```bash
 cd server
@@ -235,11 +243,11 @@ done
 rm -rf "$B"
 ```
 
-Expected: three `OK` lines. `src/vendor/**` is a do-not-touch zone and the other two may hold another agent's work, so verify this before committing. If any line says `DIFFERS`, restore from `$B` before doing anything else.
+Expected: three `OK` lines. `src/vendor/**` is a do-not-touch zone, so verify this before committing. If any line says `DIFFERS`, restore from `$B` before doing anything else.
 
 - [ ] **Step 7: Commit — explicit paths only**
 
-Another agent may have unrelated uncommitted work in this worktree. Never use `git add -A` or `git commit -a` in this plan; stage exactly the files the task names.
+Stage exactly the files the task names. Never `git add -A` or `git commit -a` in this plan.
 
 ```bash
 git add server/.dependency-cruiser.json server/package.json
