@@ -20,6 +20,7 @@
 - **Every `path:line` citation must be verified against the working tree before it is written.** Use `sed -n '<line>p' <file>` and paste what is actually there. A stale line number in `reference/devdigest.md` is a plan failure.
 - **Fix-on-touch, never a mass refactor.** No task may rewrite a route, a service or a repository beyond the single one-line type-import fix in Task 2.
 - **Do-not-touch zones hold:** no changes under `server/src/db/migrations/**` or `*/src/vendor/**`.
+- **This worktree may be shared with another agent on the same branch.** At the time of writing, the agent-skills feature (`specs/agent-skills.md`) was being implemented concurrently on `feat/agent-skills`, interleaving commits with this plan's. Consequences, and they are not optional: stage only the exact paths a task names — never `git add -A`, never `git commit -a`; never `git checkout`/`git restore` a file to undo your own temporary edit (copy it aside and restore from the copy); and re-run `pnpm arch:check` immediately before judging its output, since the baseline moves as their module lands.
 - **`description` frontmatter is third-person and ends with trigger terms**, matching the sibling's style. The trigger-term list is fixed in Task 3 and must not be trimmed.
 - **Three layers, never five.** The skill ships domain / application / infrastructure (plus the driving-adapter and composition-root roles). Adding a fourth or fifth ring contradicts the spec.
 
@@ -200,36 +201,45 @@ Baseline measured at the time of writing — 20 violations (1 error, 19 warnings
 
 - [ ] **Step 5: Prove the three zero-violation rules are actually live**
 
-A rule with no baseline violations and no fire-test is indistinguishable from a rule that can never match. Inject one violation per rule, confirm each is caught, revert:
+A rule with no baseline violations and no fire-test is indistinguishable from a rule that can never match. So inject one violation per rule and confirm each is caught.
+
+**Never use `git checkout` to undo the injection.** Another agent may be working in this same worktree on the same branch with uncommitted edits to these exact files — `modules/agents/service.ts` and `vendor/shared/**` are in the agent-skills feature's path — and `git checkout` would destroy that work silently. Back up byte-for-byte and restore from the backup instead, so the undo cannot touch anything but the injected line:
 
 ```bash
 cd server
-# service-not-to-orm
-printf "\nimport { eq } from 'drizzle-orm';\nvoid eq;\n" >> src/modules/agents/service.ts
-pnpm arch:check 2>&1 | grep -c "service-not-to-orm.*agents/service"
-git checkout src/modules/agents/service.ts
+B=$(mktemp -d)
+for f in src/modules/agents/service.ts src/vendor/shared/adapters.ts ../reviewer-core/src/index.ts; do
+  cp "$f" "$B/$(basename "$f").bak"
+done
 
-# core-not-to-server — the domain core reaching real server infrastructure
-printf "\nimport '../../server/src/platform/errors.js';\n" >> ../reviewer-core/src/index.ts
-pnpm arch:check 2>&1 | grep -c "core-not-to-server.*reviewer-core/src/index"
-cd .. && git checkout reviewer-core/src/index.ts && cd server
+probe() { # $1 = file, $2 = line to append, $3 = rule name to grep
+  printf '\n%s\n' "$2" >> "$1"
+  pnpm arch:check 2>&1 | grep -c "$3" || echo "0 — RULE IS DEAD, do not proceed"
+  cp "$B/$(basename "$1").bak" "$1"
+}
 
-# domain-not-to-infra — a contract reaching outward
-printf "\nimport '../../platform/errors.js';\n" >> src/vendor/shared/adapters.ts
-pnpm arch:check 2>&1 | grep -c "domain-not-to-infra"
-git checkout src/vendor/shared/adapters.ts
+probe src/modules/agents/service.ts "import { eq } from 'drizzle-orm'; void eq;" "service-not-to-orm.*agents/service"
+probe ../reviewer-core/src/index.ts "import '../../server/src/platform/errors.js';" "core-not-to-server.*reviewer-core/src/index"
+probe src/vendor/shared/adapters.ts "import '../../platform/errors.js';" "domain-not-to-infra"
 ```
 
-Expected: each `grep -c` prints `1` or more. Then confirm the tree is clean:
+Expected: each call prints `1` or more. A `0` means that rule can never fire — stop and fix the rule before continuing, because shipping it would give false confidence.
+
+- [ ] **Step 6: Confirm the three probe files are byte-identical to before**
 
 ```bash
-cd /Users/$(whoami)/PycharmProjects/dev-digest 2>/dev/null || cd ../..
-git status --short server/src/vendor/shared/adapters.ts reviewer-core/src/index.ts server/src/modules/agents/service.ts
+cd server
+for f in src/modules/agents/service.ts src/vendor/shared/adapters.ts ../reviewer-core/src/index.ts; do
+  cmp -s "$f" "$B/$(basename "$f").bak" && echo "OK $f" || echo "DIFFERS $f"
+done
+rm -rf "$B"
 ```
 
-Expected: no output. `src/vendor/**` is a do-not-touch zone — leaving a stray line there is a plan failure, so verify this before committing.
+Expected: three `OK` lines. `src/vendor/**` is a do-not-touch zone and the other two may hold another agent's work, so verify this before committing. If any line says `DIFFERS`, restore from `$B` before doing anything else.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit — explicit paths only**
+
+Another agent may have unrelated uncommitted work in this worktree. Never use `git add -A` or `git commit -a` in this plan; stage exactly the files the task names.
 
 ```bash
 git add server/.dependency-cruiser.json server/package.json
