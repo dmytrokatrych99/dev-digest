@@ -1065,6 +1065,9 @@ d('/skills routes', () => {
     expect(after).toBe(before);
   });
 
+  // Every validation failure in this app is a 422, not a 400: the error handler
+  // maps both fastify-type-provider-zod's schema errors and raw ZodErrors to 422
+  // (server/src/app.ts:116-152), and ValidationError carries statusCode 422 too.
   it('rejects a bad import, an empty body and an oversized body', async () => {
     const app = await makeApp();
 
@@ -1076,24 +1079,41 @@ d('/skills routes', () => {
     expect(badType.statusCode).toBe(422);
 
     const empty = await app.inject({ method: 'POST', url: '/skills', payload: { body: '' } });
-    expect(empty.statusCode).toBe(400);
+    expect(empty.statusCode).toBe(422);
 
     const huge = await app.inject({
       method: 'POST',
       url: '/skills',
       payload: { name: 'huge', body: 'x'.repeat(32_001) },
     });
-    expect(huge.statusCode).toBe(400);
+    expect(huge.statusCode).toBe(422);
   });
 
-  it('404s an unknown id and 400s a non-uuid id', async () => {
+  it('rejects an empty patch instead of failing downstream', async () => {
+    const app = await makeApp();
+    const created = await app.inject({
+      method: 'POST',
+      url: '/skills',
+      payload: { name: 'empty-patch', body: '# One' },
+    });
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/skills/${created.json().id}`,
+      payload: {},
+    });
+    // Without the refine this reaches the repository as `.set({})`, which Drizzle
+    // throws on — a 500 for what is really a bad request.
+    expect(res.statusCode).toBe(422);
+  });
+
+  it('404s an unknown id and 422s a non-uuid id', async () => {
     const app = await makeApp();
     const unknown = '11111111-1111-1111-1111-111111111111';
     expect((await app.inject({ method: 'GET', url: `/skills/${unknown}` })).statusCode).toBe(404);
     expect(
       (await app.inject({ method: 'GET', url: `/skills/${unknown}/versions` })).statusCode,
     ).toBe(404);
-    expect((await app.inject({ method: 'GET', url: '/skills/not-a-uuid' })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: '/skills/not-a-uuid' })).statusCode).toBe(422);
   });
 });
 ```
@@ -1150,13 +1170,20 @@ const CreateSkillBody = z.object({
   enabled: z.boolean().optional(),
 });
 
-const UpdateSkillBody = z.object({
-  name: z.string().min(1).optional(),
-  description: z.string().optional(),
-  type: SkillType.optional(),
-  body: SkillBody.optional(),
-  enabled: z.boolean().optional(),
-});
+// Every field is optional, so an empty object would validate and reach the
+// repository as `.set({})` — which Drizzle throws on, turning a bad request into
+// a 500. Require at least one field at the edge instead.
+const UpdateSkillBody = z
+  .object({
+    name: z.string().min(1).optional(),
+    description: z.string().optional(),
+    type: SkillType.optional(),
+    body: SkillBody.optional(),
+    enabled: z.boolean().optional(),
+  })
+  .refine((patch) => Object.keys(patch).length > 0, {
+    message: 'Provide at least one field to update',
+  });
 
 const ImportBody = z.object({
   filename: z.string().min(1),
