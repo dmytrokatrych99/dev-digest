@@ -64,3 +64,35 @@ imports a workspace's dependencies. Note `createDb()` returns a `{ db, sql, clos
 handle, not a `Db`; under `tsx` there is no typecheck to catch `db.select is not
 a function`.
 **Evidence:** server/src/db/client.ts:17; `ERROR: Top-level await is currently not supported with the "cjs" output format`
+
+## 2026-08-04 — the design "source of truth" is not in the repo
+**Rubric:** what-doesnt-work
+**What happened:** Root `CLAUDE.md` points at `design/devdigest-design.html` as
+the source of truth for all 35 screens and tells you to open it in a browser. The
+file does not exist, was never committed (`git log --all -- 'design/*'` is empty)
+and is not gitignored — the `design/` directory is absent entirely. A findings
+feature was built against the spec alone and silently shipped without the
+FINDINGS column the artboard shows, because there was no macet to check against.
+**Insight:** Do not treat that `CLAUDE.md` pointer as a promise the file is there
+— check `ls design/` first. When it is missing, the design intent has to come
+from the user (screenshots) or from a sibling branch, and a UI feature built
+without either **will** miss columns/affordances that only the artboard shows.
+Say so up front rather than discovering it at review time.
+**Evidence:** CLAUDE.md:38 vs `ls design/` → "No such file or directory"
+
+## 2026-08-04 — course branches carry reference implementations; grep them first
+**Rubric:** what-works
+**What happened:** Planning the PR-list FINDINGS column looked like greenfield
+work: `PrMeta` had no findings field and the list had no such column. A
+`git log -p --all -S'cost_usd'` run for an unrelated reason surfaced commit
+`3b442b6` on `origin/lesson-2-lab/skills` — a complete implementation of that
+exact column, with the contract shape, the server aggregation and the reasoning
+for its counting window already worked out.
+**Insight:** `origin/lesson-*` branches are not just future course material; they
+contain finished versions of features the current branch is missing. Before
+designing a feature here, run `git log --all --oneline -S'<field-or-symbol>'` and
+`git branch -a --contains <sha>` — a reference implementation found this way both
+saves the design and keeps the wire contract compatible with later lessons.
+Copying its *shape* is right; wholesale-merging the branch is not, since those
+commits carry unrelated lesson features.
+**Evidence:** `git log -p --all -S'cost_usd' -- server/src/vendor/shared/contracts/platform.ts` → 3b442b6
