@@ -15,6 +15,9 @@ import {
   Settings,
   Repo,
   PrDetail,
+  SkillVersion,
+  SkillImportPreview,
+  Agent,
 } from '@devdigest/shared';
 
 /**
@@ -206,5 +209,43 @@ describe('platform DTOs', () => {
         commits: [],
       }),
     ).not.toThrow();
+  });
+});
+
+describe('skills contracts', () => {
+  it('SkillVersion round-trips a snapshot', () => {
+    const v = {
+      skill_id: '11111111-1111-1111-1111-111111111111',
+      version: 2,
+      body: '# Rule\nDo the thing.',
+      created_at: '2026-08-04T10:00:00.000Z',
+    };
+    expect(SkillVersion.parse(v)).toEqual(v);
+  });
+
+  it('SkillImportPreview requires a warnings array', () => {
+    const p = {
+      name: 'pr-quality-rubric',
+      description: 'How we judge PR quality',
+      type: 'custom' as const,
+      body: '# Rubric',
+      warnings: ['front-matter stripped'],
+    };
+    expect(SkillImportPreview.parse(p)).toEqual(p);
+    expect(() => SkillImportPreview.parse({ ...p, warnings: undefined })).toThrow();
+  });
+
+  it('Agent.skill_count defaults to 0 so the CI runner keeps parsing', () => {
+    const parsed = Agent.parse({
+      id: 'ag1',
+      name: 'General Reviewer',
+      description: '',
+      provider: 'openai',
+      model: 'gpt-4o-mini',
+      system_prompt: 'Review the diff.',
+      enabled: true,
+      version: 1,
+    });
+    expect(parsed.skill_count).toBe(0);
   });
 });
