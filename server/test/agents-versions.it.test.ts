@@ -274,4 +274,44 @@ d('GET /agents/:id/versions', () => {
     ).json();
     expect(versions[0].config.skills).toEqual([b.json().id, a.json().id]);
   });
+
+  it('two concurrent single-skill links do not clobber each other', async () => {
+    const app = await makeApp();
+    const created = await app.inject({ method: 'POST', url: '/agents', payload: createBody });
+    const agentId = created.json().id as string;
+    const before = created.json().version as number;
+
+    const x = await app.inject({ method: 'POST', url: '/skills', payload: { name: 'conc-x', body: '# X' } });
+    const y = await app.inject({ method: 'POST', url: '/skills', payload: { name: 'conc-y', body: '# Y' } });
+
+    // Two different single-skill links fired at the same agent concurrently.
+    // Under the row lock the second transaction blocks until the first
+    // commits, then composes its ordered set from the committed state — so
+    // both skills must end up linked, not just whichever wrote last.
+    await Promise.all([
+      app.inject({
+        method: 'POST',
+        url: `/agents/${agentId}/skills`,
+        payload: { skill_id: x.json().id },
+      }),
+      app.inject({
+        method: 'POST',
+        url: `/agents/${agentId}/skills`,
+        payload: { skill_id: y.json().id },
+      }),
+    ]);
+
+    const links = (
+      await app.inject({ method: 'GET', url: `/agents/${agentId}/skills` })
+    ).json();
+    const linkedSkillIds = links.map((l: { skill_id: string }) => l.skill_id);
+    expect(linkedSkillIds).toContain(x.json().id);
+    expect(linkedSkillIds).toContain(y.json().id);
+
+    const agent = (await app.inject({ method: 'GET', url: `/agents/${agentId}` })).json();
+    expect(agent.skill_count).toBe(2);
+    // Both single-skill links were real changes (starting from empty), so
+    // both commits bumped the version — deterministic under the lock.
+    expect(agent.version).toBe(before + 2);
+  });
 });

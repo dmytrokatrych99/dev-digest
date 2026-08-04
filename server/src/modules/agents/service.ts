@@ -158,21 +158,19 @@ export class AgentsService {
     return this.skillLinks(agentId);
   }
 
-  /** Append one skill (or move it) — expressed as a full ordered set so the
-   *  version bump and the snapshot follow the same single path. */
+  /**
+   * Append one skill (or move it). The ordered set is composed inside
+   * `linkSkillVersioned` from the locked current state, not pre-read here —
+   * pre-reading let two concurrent single-skill adds clobber each other (see
+   * `AgentsRepository.linkSkillVersioned`).
+   */
   async linkSkill(
     workspaceId: string,
     agentId: string,
     skillId: string,
     order?: number,
   ): Promise<AgentSkillLink[] | undefined> {
-    const agent = await this.repo.getById(workspaceId, agentId);
-    if (!agent) return undefined;
-    const current = await this.repo.skillIdsForAgent(agentId);
-    const without = current.filter((id) => id !== skillId);
-    const at = order ?? without.length;
-    const next = [...without.slice(0, at), skillId, ...without.slice(at)];
-    const row = await this.repo.setSkillsVersioned(workspaceId, agentId, next);
+    const row = await this.repo.linkSkillVersioned(workspaceId, agentId, skillId, order);
     if (!row) return undefined;
     return this.skillLinks(agentId);
   }
