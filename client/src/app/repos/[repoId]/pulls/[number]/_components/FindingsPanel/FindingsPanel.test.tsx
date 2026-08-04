@@ -165,3 +165,27 @@ describe("FindingsPanel — severity filter", () => {
     expect(cardTitles()).toEqual(["crit-1"]);
   });
 });
+
+/** `?severity=` on the PR URL — the deep-link the PR list's FINDINGS column
+ *  builds when a severity pill is clicked. */
+describe("FindingsPanel — initialSeverity", () => {
+  it("opens already narrowed to the requested level", () => {
+    renderWithIntl(<FindingsPanel findings={FINDINGS} prId="pr1" initialSeverity="SUGGESTION" />);
+    expect(cardTitles()).toEqual(["sugg-1", "sugg-2"]);
+  });
+
+  it("still restores the full list when the active chip is clicked", () => {
+    renderWithIntl(<FindingsPanel findings={FINDINGS} prId="pr1" initialSeverity="SUGGESTION" />);
+
+    fireEvent.click(chip("SUGGESTION"));
+    expect(cardTitles()).toHaveLength(FINDINGS.length);
+  });
+
+  it("shows everything when this run has none of the requested level", () => {
+    // A PR-wide deep-link lands on every run's panel, including runs that found
+    // nothing at that level — those must not render an empty list.
+    const findings = [finding("warn-1", "WARNING")];
+    renderWithIntl(<FindingsPanel findings={findings} prId="pr1" initialSeverity="CRITICAL" />);
+    expect(cardTitles()).toEqual(["warn-1"]);
+  });
+});
