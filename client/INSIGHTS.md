@@ -32,3 +32,34 @@ bar an entry has to clear, live in the Engineering Insights skill.
 ---
 
 <!-- entries below this line -->
+
+## 2026-08-03 — `borderColor` and `borderWidth` are shorthands too
+**Rubric:** what-doesnt-work
+**What happened:** `FindingCard`'s card style carried a comment claiming
+"all-longhand (never mix `border` shorthand with `borderLeft`)" and still tripped
+React's *"don't mix shorthand and non-shorthand properties"* warning on every
+rerender that moved the focus ring. Avoiding the `border:` shorthand is not
+enough: `borderColor` and `borderWidth` are themselves shorthands for the four
+sides, and pairing either with `borderLeftColor` / `borderLeftWidth` is the same
+conflict.
+**Insight:** In an inline-style object that sets any `border<Side><Prop>`, spell
+out all four sides — `borderTopColor` / `borderRightColor` / `borderBottomColor` —
+never `borderColor`. The warning stays invisible until a rerender actually
+*changes* the value, so it can sit latent for months and surface the day a new
+feature adds a rerender path; a clean console is not evidence the style object is
+sound.
+**Evidence:** client/src/app/repos/[repoId]/pulls/[number]/_components/FindingCard/styles.ts:5
+
+## 2026-08-03 — a counter next to a filter has to skip its own filter
+**Rubric:** codebase-pattern
+**What happened:** The findings panel gained severity counters ("CRITICAL 3")
+beside the pre-existing "hide low confidence" toggle. Deriving the counts from
+the raw `findings` prop makes a chip read 5 above a list of 4 as soon as the
+toggle is on; deriving them from the fully filtered list makes selecting CRITICAL
+zero the other two chips and strand the reader with no way back.
+**Insight:** A counter rendered next to the control it drives must be computed
+from the set with **every other** filter applied but **not its own**. In this
+panel that is one named step — `confidentFindings()` — feeding both
+`countBySeverity()` and the list, which is what makes "the number on the chip
+equals the rows a click produces" testable as a single invariant.
+**Evidence:** client/src/app/repos/[repoId]/pulls/[number]/_components/FindingsPanel/helpers.ts:9

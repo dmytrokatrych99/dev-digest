@@ -7,7 +7,7 @@
 
 import React from "react";
 import { Icon, Badge } from "@devdigest/ui";
-import type { ReviewRecord, Verdict } from "@devdigest/shared";
+import type { ReviewRecord, Severity, Verdict } from "@devdigest/shared";
 import { FindingsPanel } from "../FindingsPanel";
 import { VerdictBanner } from "../VerdictBanner";
 import { useDeleteReview } from "../../../../../../../lib/hooks/reviews";
@@ -33,6 +33,7 @@ export function ReviewRunAccordion({
   targetRunId = null,
   targetNonce = 0,
   costUsd,
+  initialSeverity = null,
 }: {
   review: ReviewRecord;
   prId: string;
@@ -45,6 +46,8 @@ export function ReviewRunAccordion({
   targetNonce?: number;
   /** This run's cost. null when the run row was deleted — the header then omits it. */
   costUsd?: number | null;
+  /** Severity preselected from `?severity=` (deep-link from the PR list). */
+  initialSeverity?: Severity | null;
 }) {
   const [open, setOpen] = React.useState(defaultOpen);
   const rootRef = React.useRef<HTMLDivElement | null>(null);
@@ -161,6 +164,7 @@ export function ReviewRunAccordion({
             prId={prId}
             repoFullName={repoFullName}
             headSha={headSha}
+            initialSeverity={initialSeverity}
           />
         </div>
       )}

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Provider } from './knowledge.js';
+import { Finding } from './findings.js';
 
 /**
  * Platform / scaffolding DTOs owned by F1:
@@ -174,6 +175,13 @@ export const PrMeta = z.object({
   // completes). Nullish, not nullable: PrMeta is also the return type of
   // GitHubClient.listPullRequests, and GitHub knows nothing about cost.
   cost_usd: z.number().nullish(),
+  // Findings of the latest review batch (list endpoint only; null/absent until
+  // reviewed). Carries the findings themselves rather than just counts: the list
+  // derives its per-severity chips client-side, and the design's hover popover
+  // will want the rows. Same batch window as the score ring, so both describe
+  // one "Review all". The repo's PR list is small/capped, so the payload stays
+  // modest.
+  findings: z.array(Finding).nullish(),
 });
 export type PrMeta = z.infer<typeof PrMeta>;
 

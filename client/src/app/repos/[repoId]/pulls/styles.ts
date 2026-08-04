@@ -40,6 +40,30 @@ export const s = {
   } satisfies CSSProperties,
   sizeBadgeBorder: (color: string): CSSProperties => ({ border: `1px solid ${color}` }),
   scoreCell: { display: "flex", alignItems: "center" } satisfies CSSProperties,
+  findingsCell: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    minWidth: 0,
+  } satisfies CSSProperties,
+  /* Compact severity pill: icon + count, no label — three of them have to fit
+     the column. The shared `Chip` is too wide here, and its onClick takes no
+     event, so it cannot stop the row's navigation from firing underneath. */
+  findingChip: (color: string, hover: boolean): CSSProperties => ({
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 3,
+    padding: "2px 6px",
+    borderRadius: 5,
+    fontSize: 12,
+    fontWeight: 550,
+    lineHeight: 1.4,
+    color,
+    background: hover ? "var(--bg-hover)" : "transparent",
+    border: "1px solid " + (hover ? color : "transparent"),
+    transition: "all .12s",
+    cursor: "pointer",
+  }),
   costCell: { fontSize: 12, color: "var(--text-muted)" } satisfies CSSProperties,
   updatedCell: {
     fontSize: 12,
