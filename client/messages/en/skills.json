@@ -6,6 +6,8 @@
     "addSkill": "Add Skill",
     "searchPlaceholder": "Search skills…",
     "loadError": "Could not load skills.",
+    "deleteSkill": "Delete skill",
+    "deleteConfirm": "Delete skill \"{name}\"? This cannot be undone.",
     "menu": {
       "fromFile": "Import from file",
       "fromUrl": "Import from URL",
