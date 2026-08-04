@@ -23,3 +23,8 @@ test-results/
 
 # emdash worktree config (local)
 .emdash.json
+
+# Claude Code worktrees. Each is a linked git worktree with its own checkout, so
+# leaving it untracked means any `git add -A` in the main checkout commits a whole
+# second copy of the repo into the branch.
+.claude/worktrees/
