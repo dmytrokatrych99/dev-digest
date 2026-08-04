@@ -40,12 +40,16 @@ Migrations: `cd server && pnpm db:migrate` — NOT run on boot; run it manually 
 
 - `server/src/db/migrations/**` — add a new migration; never edit an applied one.
 - `*/src/vendor/**` — mirrored copies, not authored here. See the module's `CLAUDE.md`.
-- `.claude/skills/**` and `skills-lock.json` — course-managed.
+- Skills listed in `skills-lock.json`, and that file itself — course-managed.
+  Skills authored here (`onion-architecture`) are ours to edit; keep them out of
+  the lockfile.
 
 ## Read when
 
 - Changing the review pipeline → `reviewer-core/README.md`
 - Adding or altering an HTTP route → `server/README.md`
+- Placing backend code — which ring, what it may import, `pnpm arch:check` →
+  `.claude/skills/onion-architecture/`
 - Writing or fixing tests → `TESTING.md`
 - Choosing a model or writing an agent prompt → `docs/agent-prompts/README.md`
 - Anything touching UI → `design/devdigest-design.html` (35 artboards; source of
