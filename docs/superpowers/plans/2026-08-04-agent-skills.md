@@ -2838,9 +2838,13 @@ export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => 
       />
       <div style={s.body}>
         <FormField label={t("file.nameLabel")} hint={t("file.nameHint")}>
+          {/* Once a preview exists it owns both the value AND the setter. Reading
+              from preview.name while writing to setName would freeze the field:
+              the input is controlled by a value that never changes, so every
+              keystroke is discarded and Save quietly sends the parsed name. */}
           <TextInput
-            value={tab === "file" ? (preview?.name ?? name) : name}
-            onChange={setName}
+            value={preview ? preview.name : name}
+            onChange={preview ? (v) => setPreview({ ...preview, name: v }) : setName}
             placeholder={t("file.namePlaceholder")}
           />
         </FormField>
