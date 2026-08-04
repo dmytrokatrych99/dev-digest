@@ -64,4 +64,11 @@ describe('routes (no DB)', () => {
     expect(res.json().error.code).toBe('validation_error');
     await app.close();
   });
+
+  it('registers the skills module', async () => {
+    const app = await buildApp({ config });
+    expect(app.hasRoute({ method: 'GET', url: '/skills' })).toBe(true);
+    expect(app.hasRoute({ method: 'POST', url: '/skills/import' })).toBe(true);
+    await app.close();
+  });
 });
