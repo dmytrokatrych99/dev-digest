@@ -74,6 +74,30 @@ d('SkillsService versioning', () => {
     expect(await maxVersion(skill.id)).toBe(2);
   });
 
+  it('two concurrent body updates never share a version or drop a snapshot', async () => {
+    const skill = await service.create(workspaceId, { name: 'concurrent-test', body: '# One' });
+
+    await Promise.all([
+      service.update(workspaceId, skill.id, { body: '# B' }),
+      service.update(workspaceId, skill.id, { body: '# C' }),
+    ]);
+
+    const [current] = await pg.handle.db
+      .select()
+      .from(t.skills)
+      .where(eq(t.skills.id, skill.id));
+    const versions = await service.listVersions(workspaceId, skill.id);
+
+    // The row lock serializes the two updates, so each commits its own bump:
+    // v1 (create) + two body changes = v3, no version shared or skipped.
+    expect(current!.version).toBe(3);
+    expect(await maxVersion(skill.id)).toBe(current!.version);
+    expect(versions!.map((v) => v.version)).toEqual([3, 2, 1]);
+
+    const atCurrent = versions!.find((v) => v.version === current!.version);
+    expect(atCurrent!.body).toBe(current!.body);
+  });
+
   it('restore appends a version carrying the old body', async () => {
     const skill = await service.create(workspaceId, { name: 'restore-test', body: '# One' });
     await service.update(workspaceId, skill.id, { body: '# Two' });

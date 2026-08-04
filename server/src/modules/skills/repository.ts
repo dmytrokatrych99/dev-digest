@@ -82,19 +82,33 @@ export class SkillsRepository {
   /**
    * Patch a skill. A body that actually differs bumps the version and appends an
    * immutable snapshot; every other field is a plain update.
+   *
+   * The deciding read (does the body actually differ, what is the next version)
+   * happens INSIDE the transaction, under a `FOR UPDATE` row lock on `skills`.
+   * Without the lock, two concurrent updates can both read the same starting
+   * version, both compute the same `nextVersion`, and race: the second UPDATE
+   * wins on `skills` (Postgres has no compare-and-swap here) while its
+   * `skill_versions` insert collides on the `(skill_id, version)` primary key —
+   * silently, if that insert also swallows conflicts. The lock serializes the
+   * two transactions instead: the second one blocks until the first commits,
+   * then reads the *committed* version and computes its own bump from there.
    */
   async update(
     workspaceId: string,
     id: string,
     patch: UpdateSkill,
   ): Promise<SkillRow | undefined> {
-    const existing = await this.getById(workspaceId, id);
-    if (!existing) return undefined;
-
-    const bodyChanged = patch.body !== undefined && patch.body !== existing.body;
-    const nextVersion = bodyChanged ? existing.version + 1 : existing.version;
-
     return this.db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(t.skills)
+        .where(and(eq(t.skills.workspaceId, workspaceId), eq(t.skills.id, id)))
+        .for('update');
+      if (!existing) return undefined;
+
+      const bodyChanged = patch.body !== undefined && patch.body !== existing.body;
+      const nextVersion = bodyChanged ? existing.version + 1 : existing.version;
+
       const [row] = await tx
         .update(t.skills)
         .set({
@@ -108,10 +122,12 @@ export class SkillsRepository {
         .where(and(eq(t.skills.workspaceId, workspaceId), eq(t.skills.id, id)))
         .returning();
       if (bodyChanged && row) {
+        // No .onConflictDoNothing(): under the row lock a PK collision here
+        // can only mean a real bug, and it should abort the transaction, not
+        // vanish silently.
         await tx
           .insert(t.skillVersions)
-          .values({ skillId: id, version: nextVersion, body: row.body })
-          .onConflictDoNothing();
+          .values({ skillId: id, version: nextVersion, body: row.body });
       }
       return row;
     });
