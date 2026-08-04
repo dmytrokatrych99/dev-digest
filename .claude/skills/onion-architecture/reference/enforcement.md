@@ -23,7 +23,7 @@ cd server && pnpm arch:check
 ```
 
 Exits **1** when any `error`-severity rule matches, **0** when only `warn`s do.
-The current baseline is 0 errors and 21 documented warnings, so the command is
+The current baseline is 0 errors and 20 documented warnings, so the command is
 CI-usable as-is. It is deliberately **not** wired into `pnpm test` — that is a
 separate decision about which lane should fail.
 
@@ -38,7 +38,7 @@ separate decision about which lane should fail.
 | `routes-not-to-db` | `modules/*/routes.ts` → `db/schema`, `drizzle-orm` | **warn** | rule 6 |
 | `service-not-to-composition-root` | `modules/*/service.ts` → `platform/container.ts` | **warn** | rule 7 |
 | `no-inter-module` | `modules/A/**` → `modules/B/**`, `_shared` exempt | **warn** | rule 3 |
-| `only-root-constructs-adapters` | anything but `platform/container.ts` → `adapters/**` | **warn** | rule 15 |
+| `only-root-constructs-adapters` | anything but `platform/container.ts` → `adapters/**`, excluding `type-only` | **warn** | rule 15 |
 
 `no-inter-module` uses the documented back-reference form: the same capture group
 appears in `from.path` and in `to.pathNot`, so `$1` means "a different module".
@@ -54,7 +54,7 @@ an investigation.
 | `routes-not-to-db` | `modules/{pulls,settings,workspace,polling}/routes.ts` | move each handler's SQL into that module's repository |
 | `service-not-to-composition-root` | `modules/{repos,reviews,agents,repo-intel}/service.ts` | convert each to explicit port parameters |
 | `no-inter-module` | `repos/service.ts` → `repo-intel/constants.ts` | move the shared job-kind constant somewhere both may read, or pass it in |
-| `only-root-constructs-adapters` | `repo-intel/service.ts`, `repo-intel/pipeline/{full,incremental,repo-map}.ts`, `reviews/diff-loader.ts` | rule 15 decides per file: move the pure ones inward, inject the stateful one |
+| `only-root-constructs-adapters` | `repo-intel/service.ts`, `repo-intel/pipeline/{full,incremental}.ts`, `reviews/diff-loader.ts` — 7 edges, all pure functions | move those three modules (`codeindex/extract`, `astgrep/index`, `git/diff-parser`) inward; rule 15 |
 
 Procedure: fix the last holder, flip `severity` to `"error"`, re-run, and commit
 the fix and the flip together. A `warn` that outlives its holders is noise, and a
@@ -84,19 +84,30 @@ shipped anchored in the first draft and were caught only by the fire-test below.
 
 ## Trap 2: `type-only`
 
-`service-not-to-orm` carries:
+Two rules carry `"dependencyTypesNot": ["type-only"]`, for the same underlying
+reason: **a type import ships nothing.** It is erased at compile time, so it
+cannot load a schema, construct an adapter, or create a runtime coupling of any
+kind. A rule about runtime dependencies that counts type imports reports things
+that are not violations.
 
-```json
-"dependencyTypesNot": ["type-only"]
-```
+**`service-not-to-orm`.** Without the exclusion, every service that names a row
+type from `src/db/rows.ts` is flagged. Several do, legitimately — that module is
+the repository's public type contract by design. With it, the rule still catches
+the case that matters: a **value** import of the schema used only in type
+positions, which the emitted JS loads at runtime anyway.
 
-Without it, every service that names a row type from `src/db/rows.ts` is a
-violation. Four of them do, legitimately — that module is the repository's public
-type contract by design. A rule with four false positives gets deleted rather
-than narrowed, which is how a codebase ends up with no enforcement at all.
+**`only-root-constructs-adapters`.** Without the exclusion,
+`repo-intel/pipeline/repo-map.ts:12` is flagged for
+`import type { Tokenizer } from '../../../adapters/tokenizer/index.js'`. But
+`Tokenizer` is the **port** — declared at `adapters/tokenizer/index.ts:16`, with
+`TiktokenTokenizer` implementing it at `:25`. Depending on a port is the rule
+working, not failing. (That the port sits next to its implementation instead of in
+`vendor/shared/adapters.ts` is a tidiness wart, not a violation.)
 
-With it, the rule still catches the case that matters: a **value** import of the
-schema used only in type positions, which the emitted JS loads at runtime.
+The general lesson is worth more than either instance: **a rule with false
+positives gets deleted rather than narrowed**, and a deleted rule is how a
+codebase ends up with no enforcement at all. Narrowing on the first false
+positive is cheaper than re-earning trust in the rule set later.
 
 ## Trap 3: excluding what a rule reads from
 
