@@ -36,6 +36,9 @@ Clicking a level leaves only that level's findings in the list; clicking it agai
 - **No PR-wide aggregate.** The counters describe one run. A row summing every
   run on the PR would sit above accordions whose contents it cannot filter
   without lifting state into `FindingsTab`; that is a separate feature.
+  *(Superseded 2026-08-04 by `../../specs/findings-list-column.md`, which builds
+  the aggregate in the PR **list** rather than above the accordions, and reaches
+  the panel through an `initialSeverity` prop instead of lifted state.)*
 - **No URL persistence.** The filter is view state, like `hideLow` beside it. It
   resets when the accordion unmounts, and does not survive a reload.
 - **No new severity levels.** The contract enumerates exactly three
