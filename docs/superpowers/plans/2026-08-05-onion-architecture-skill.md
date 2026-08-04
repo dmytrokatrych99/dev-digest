@@ -189,14 +189,14 @@ Expected: `EXIT=1`, and a per-rule breakdown matching this. Get the breakdown wi
 cd server && pnpm arch:check 2>&1 | grep -E "^\s+(error|warn)" | awk '{print $2}' | sed 's/:$//' | sort | uniq -c
 ```
 
-Baseline measured on this branch (`worktree-onion-architecture`, based on `origin/main`) — 22 violations (1 error, 21 warnings), 149 modules, 462 dependencies cruised:
+Baseline measured on this branch (`worktree-onion-architecture`, based on `origin/main`) — 21 violations (1 error, 20 warnings), 149 modules, 462 dependencies cruised. Task 2 then clears the single error, leaving 20 warnings and exit 0:
 
 | Rule | Count | Files |
 |---|---|---|
 | `service-not-to-orm` | 1 error | `repos/helpers.ts → db/schema.ts` |
 | `service-not-to-composition-root` | 4 warn | `{repos,reviews,agents,repo-intel}/service.ts` |
 | `routes-not-to-db` | 8 warn | 4 files — `{workspace,settings,pulls,polling}/routes.ts` — each producing two edges, one to `db/schema.ts` and one to `drizzle-orm` |
-| `only-root-constructs-adapters` | 8 warn | `repo-intel/service.ts` (×2), `repo-intel/pipeline/{full,incremental}.ts` (×2 each), `pipeline/repo-map.ts`, `reviews/diff-loader.ts` |
+| `only-root-constructs-adapters` | 7 warn | `repo-intel/service.ts` (×2), `repo-intel/pipeline/{full,incremental}.ts` (×2 each), `reviews/diff-loader.ts` — all runtime imports of pure functions. `pipeline/repo-map.ts` is **not** here: its `import type { Tokenizer }` is a type-only port import, excluded by `dependencyTypesNot` |
 | `no-inter-module` | 1 warn | `repos/service.ts → repo-intel/constants.ts` |
 | `core-not-to-server` · `domain-not-to-infra` · `service-not-to-fastify` | 0 | already conformant — each proved live by the fire-test in Step 5 |
 
