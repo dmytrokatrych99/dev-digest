@@ -1639,16 +1639,23 @@ Also in `server/src/modules/agents/repository.ts`:
     agentId: string,
     skillIds: string[],
   ): Promise<AgentRow | undefined> {
-    const agent = await this.getById(workspaceId, agentId);
-    if (!agent) return undefined;
-
-    const before = await this.skillIdsForAgent(agentId);
-    const unchanged =
-      before.length === skillIds.length && before.every((id, i) => id === skillIds[i]);
-    if (unchanged) return agent;
-
-    const nextVersion = agent.version + 1;
     return this.db.transaction(async (tx) => {
+      // Same rule as SkillsRepository.update: the row is locked before its next
+      // version is decided. Deciding from a read taken outside the transaction
+      // lets two concurrent writers claim one version number.
+      const [agent] = await tx
+        .select()
+        .from(t.agents)
+        .where(and(eq(t.agents.workspaceId, workspaceId), eq(t.agents.id, agentId)))
+        .for('update');
+      if (!agent) return undefined;
+
+      const before = await this.skillIdsForAgent(agentId);
+      const unchanged =
+        before.length === skillIds.length && before.every((id, i) => id === skillIds[i]);
+      if (unchanged) return agent;
+
+      const nextVersion = agent.version + 1;
       await tx.delete(t.agentSkills).where(eq(t.agentSkills.agentId, agentId));
       if (skillIds.length > 0) {
         await tx
@@ -1660,14 +1667,13 @@ Also in `server/src/modules/agents/repository.ts`:
         .set({ version: nextVersion })
         .where(and(eq(t.agents.workspaceId, workspaceId), eq(t.agents.id, agentId)))
         .returning();
-      await tx
-        .insert(t.agentVersions)
-        .values({
-          agentId,
-          version: nextVersion,
-          configJson: this.configJsonFor(row!, skillIds),
-        })
-        .onConflictDoNothing();
+      // No onConflictDoNothing: under the row lock a duplicate version cannot
+      // legitimately happen, so swallowing one would hide a real bug.
+      await tx.insert(t.agentVersions).values({
+        agentId,
+        version: nextVersion,
+        configJson: this.configJsonFor(row!, skillIds),
+      });
       return row;
     });
   }
