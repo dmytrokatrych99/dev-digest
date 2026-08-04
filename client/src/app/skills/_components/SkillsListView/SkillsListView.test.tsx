@@ -1,4 +1,3 @@
-import type React from "react";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -13,26 +12,22 @@ const SKILLS: Skill[] = [
   { id: "s2", name: "mocking-boundaries", description: "Mock at the boundary", type: "convention", source: "manual", body: "#", enabled: true, version: 1, evidence_files: null },
 ];
 
+// Only useSkills and useDeleteSkill are reachable: SkillsListView calls useSkills
+// directly, and SkillCard calls useDeleteSkill. useCreateSkill/useImportSkillPreview
+// are not reachable through the ImportDrawer stub (it ignores its props and
+// renders null), so mocking them here would be dead weight — omitted.
 vi.mock("../../../../lib/hooks/skills", () => ({
   useSkills: () => ({ data: SKILLS, isLoading: false, isError: false, refetch: vi.fn() }),
   useDeleteSkill: () => ({ mutate: vi.fn(), isPending: false }),
-  useCreateSkill: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
-  useImportSkillPreview: () => ({ mutateAsync: vi.fn(), isPending: false, data: undefined }),
 }));
 
-// SkillsListView calls useRouter() itself (deep-link on card click). Same house
-// fix as PRRow.test.tsx: without this, useRouter() throws "invariant expected
-// app router to be mounted" in jsdom.
+// The real AppShell is mounted (not stubbed) so this test also covers the new
+// NAV wiring. That means useShellContext's useRouter() AND usePathname() calls
+// both need a working next/navigation — same house fix as PRRow.test.tsx: without
+// this, useRouter() throws "invariant expected app router to be mounted" in jsdom.
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/skills",
-}));
-
-// AppShell renders the full sidebar (now including the real "Skills" nav item),
-// which both pulls in unrelated app-shell hooks and makes "Skills" ambiguous
-// (nav label vs. page heading). Stub it to the plain passthrough this test needs.
-vi.mock("../../../../components/app-shell", () => ({
-  AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
 import { SkillsListView } from "./SkillsListView";
@@ -61,7 +56,10 @@ describe("filterSkills", () => {
 describe("SkillsListView", () => {
   it("renders the heading and every skill", () => {
     renderView();
-    expect(screen.getByText("Skills")).toBeInTheDocument();
+    // Role-based query: the sidebar's new "Skills" nav item (this task's own NAV
+    // wiring) renders as a link, not a heading, so this targets the page's <h1>
+    // uniquely even with the real shell mounted.
+    expect(screen.getByRole("heading", { name: "Skills" })).toBeInTheDocument();
     expect(screen.getByText("assertion-quality")).toBeInTheDocument();
     expect(screen.getByText("mocking-boundaries")).toBeInTheDocument();
   });
