@@ -131,6 +131,14 @@ the interface, and tests inject a mock through `ContainerOverrides.repoIntel`
 
 4. `drizzle-orm` and `db/schema` are importable only from `db/**` and
    `*/repository*.ts`. Never a route, never a service, never `reviewer-core`.
+   **Exception, deliberate:** a type-only import of a row type is fine anywhere
+   inward. `src/db/rows.ts` exists precisely so "cross-cutting consumers can
+   reference a row shape WITHOUT importing another module's data layer"
+   (`src/db/rows.ts:4`) — that module is the repository's public *type* contract,
+   and it is already onion-conformant. The rule targets runtime imports: `import
+   * as t from '../../db/schema.js'` in a service or helper is a violation even
+   when every use of `t` sits in a type position, because the emitted JS still
+   loads the schema.
 5. Fastify types are importable only from `routes.ts`, `app.ts` and
    `platform/**` plugins. A service never sees `request` or `reply`.
 6. A route does four things: parse input with Zod, call one service method, map
@@ -214,11 +222,11 @@ documented `from.path` + `to.path`/`pathNot` form:
 
 | Rule | Forbids | Severity at ship |
 |---|---|---|
-| `core-not-to-server` | `reviewer-core/**` → `server/**` | error |
-| `service-not-to-drizzle` | `modules/*/service.ts`, `helpers.ts` → `drizzle-orm`, `db/**` | error |
+| `core-not-to-server` | `reviewer-core/**` → `server/src/**`, except `src/vendor/shared/**` (the contracts ring) | error |
+| `service-not-to-orm` | `modules/*/{service,helpers}.ts` → `db/schema`, `drizzle-orm`, with `"dependencyTypesNot": ["type-only"]` so row types stay legal | error — holds one file: `repos/helpers.ts:2` |
 | `routes-not-to-db` | `modules/*/routes.ts` → `drizzle-orm`, `db/schema*` | **warn** → error after the four known files are fixed |
 | `service-not-to-fastify` | `modules/*/service.ts` → `fastify` | error |
-| `service-not-to-composition-root` | `modules/*/service.ts` → `platform/container` | **warn** → error (rule 7; all four services hold it) |
+| `service-not-to-composition-root` | `modules/*/service.ts` → `platform/container` | **warn** → error (rule 7; all five services hold it — `repos`, `reviews`, `agents`, `repo-intel`, `skills`) |
 | `no-inter-module` | `modules/A/**` → `modules/B/**` (the documented `$1` back-reference form), `_shared` excluded | **warn** → error after two files are fixed: `pulls/routes.ts:10` (`../reviews/helpers.js`) and `repos/service.ts:14` (`../repo-intel/constants.js`) |
 | `only-root-constructs-adapters` | anything but `platform/container.ts` → `adapters/**` | **warn** → error |
 | `domain-not-to-infra` | `vendor/shared/**` → `adapters/**`, `db/**`, `platform/**` | error |
@@ -227,15 +235,47 @@ Every `warn` carries a `comment` naming the exact files that hold it back, so
 the graduation step is a grep, not an investigation. `arch:check` is not wired
 into `pnpm test` in this spec — that is a separate CI decision.
 
-**What holds the two `warn`s open, and the misplacement it exposes.** Six files
-outside the root import from `adapters/**`: `repo-intel/service.ts:22`, `:28`,
-`repo-intel/pipeline/incremental.ts:22`, `:23`, `pipeline/full.ts:29`, `:30` and
-`reviews/diff-loader.ts:3`. But every one of them pulls a *pure function* —
-`codeindex/extract.js`, `astgrep/index.js`, `git/diff-parser.js` — not a stateful
-client. Those three are domain code filed under `adapters/`, so the honest fix is
-usually to move the module, not to thread it through the container. The skill must
-say so, otherwise rule 13 ("no port without a second implementation") and this
-rule contradict each other on exactly these files.
+**What holds `only-root-constructs-adapters` open, and the misplacement it
+exposes.** Eight edges across five files: `repo-intel/service.ts` (×2),
+`repo-intel/pipeline/full.ts` (×2), `pipeline/incremental.ts` (×2),
+`pipeline/repo-map.ts`, `reviews/diff-loader.ts`. Seven of the eight pull a *pure
+function* — `codeindex/extract`, `astgrep/index`, `git/diff-parser` — not a
+stateful client. Those three modules are domain code filed under `adapters/`, so
+the honest fix is to move the module inward, not to thread it through the
+container; that is rule 15, and without it rule 13 ("no port without a second
+implementation") and this rule contradict each other on exactly these files. The
+eighth is different: `pipeline/repo-map.ts → adapters/tokenizer/index.ts` is a
+genuine stateful adapter that already has a `Container` getter and a
+`ContainerOverrides` slot (`platform/container.ts:129`), so that one really should
+be injected. The skill must distinguish the two cases, not lump them.
+
+**The rule set above is not a guess — it was run.** The full eight-rule config
+against `server/src` reports 20 violations (1 error, 19 warnings) over 153
+modules / 479 dependencies, and `depcruise` exits 1 on the error and 0 when only
+`warn`s match, so `arch:check` is CI-usable as-is. Per rule: 1 ×
+`service-not-to-orm` (`repos/helpers.ts → db/schema.ts`), 5 ×
+`service-not-to-composition-root`, 4 × `routes-not-to-db`, 8 ×
+`only-root-constructs-adapters`, 2 × `no-inter-module` (the `$1` back-reference
+form works). `core-not-to-server`, `domain-not-to-infra` and
+`service-not-to-fastify` report zero — and each was proved live by injecting a
+violation and watching it fire, because a zero-violation rule that has never
+fired is indistinguishable from a rule that cannot.
+
+Two corrections the probing forced, both of which would otherwise have shipped a
+dead rule:
+
+- **`core-not-to-server` needs `"pathNot": "^src/vendor/shared/"`.** Six
+  `reviewer-core` files import `@devdigest/shared`, and
+  `reviewer-core/tsconfig.json` aliases that to
+  `../server/src/vendor/shared/index.ts` — so on disk the domain core reads a
+  path inside `server/`. That is still conformant (contracts are the innermost
+  ring; they are merely physically nested because `vendor/shared` is a mirror
+  rather than its own package), but without the exception the rule reports six
+  false positives and gets deleted.
+- **`src/vendor/` must not be in `exclude`.** Excluded modules are not analysed,
+  and `domain-not-to-infra` reads *from* `src/vendor/shared/`. With vendor
+  excluded the cruise sees 141 modules and that rule can never match; with it
+  included, 153.
 
 **Caveat to document:** cross-package imports resolve through tsconfig `paths`
 (`@devdigest/shared`, `@devdigest/reviewer-core` →
