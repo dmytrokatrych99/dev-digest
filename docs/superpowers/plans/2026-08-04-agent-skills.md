@@ -2060,7 +2060,7 @@ git commit -m "feat(seed): Test Quality Reviewer with four attached rubric skill
 
 **Interfaces:**
 - Consumes: `api` from `client/src/lib/api.ts`; `Skill`, `SkillVersion`, `SkillImportPreview`, `AgentSkillLink` from `@devdigest/shared`.
-- Produces: `useSkills`, `useSkill`, `useCreateSkill`, `useUpdateSkill`, `useDeleteSkill`, `useSkillVersions`, `useRestoreSkillVersion`, `useImportSkillPreview`, `useAgentSkills`, `useSetAgentSkills`, plus `CreateSkillInput`/`UpdateSkillInput`.
+- Produces: `useSkills`, `useSkill`, `useCreateSkill`, `useUpdateSkill`, `useDeleteSkill`, `useSkillVersions`, `useRestoreSkillVersion`, `useImportSkillPreview`, `useAgentSkills`, `useSetAgentSkills`, plus `CreateSkillInput` and `UpdateSkillPatch` (the name the code below uses).
 
 - [ ] **Step 1: Write the failing test**
 
@@ -2673,8 +2673,11 @@ route to /skills would leave both without it. Argued in specs/agent-skills.md."
 
 ```tsx
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+// `@testing-library/user-event` is deliberately NOT used anywhere in this repo —
+// it is not a dependency. Interaction goes through `fireEvent`, which ships with
+// @testing-library/react. Note the semantic difference: fireEvent.change REPLACES
+// the value, so pass the full intended text rather than the delta.
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import messages from "../../../../../messages/en/skills.json";
 
@@ -2707,20 +2710,26 @@ function renderDrawer() {
 describe("ImportDrawer", () => {
   it("parses pasted content and shows the warnings", async () => {
     renderDrawer();
-    await userEvent.click(screen.getByText("From file"));
-    await userEvent.type(screen.getByPlaceholderText("# Rule\nDescribe the rule…"), "# Imported rule");
-    await userEvent.click(screen.getByText("Import skill"));
+    fireEvent.click(screen.getByText("From file"));
+    fireEvent.change(screen.getByPlaceholderText("# Rule\nDescribe the rule…"), {
+      target: { value: "# Imported rule" },
+    });
+    fireEvent.click(screen.getByText("Import skill"));
 
-    expect(importPreview).toHaveBeenCalled();
     expect(await screen.findByText("front-matter stripped")).toBeInTheDocument();
+    expect(importPreview).toHaveBeenCalledWith(
+      expect.objectContaining({ content: "# Imported rule" }),
+    );
   });
 
   it("saves the preview through POST /skills, not the import endpoint", async () => {
     renderDrawer();
-    await userEvent.click(screen.getByText("From file"));
-    await userEvent.type(screen.getByPlaceholderText("# Rule\nDescribe the rule…"), "# Imported rule");
-    await userEvent.click(screen.getByText("Import skill"));
-    await userEvent.click(await screen.findByText("Save"));
+    fireEvent.click(screen.getByText("From file"));
+    fireEvent.change(screen.getByPlaceholderText("# Rule\nDescribe the rule…"), {
+      target: { value: "# Imported rule" },
+    });
+    fireEvent.click(screen.getByText("Import skill"));
+    fireEvent.click(await screen.findByText("Save"));
 
     expect(createSkill).toHaveBeenCalledWith(
       expect.objectContaining({ name: "Imported rule", body: "# Imported rule\nBe careful." }),
@@ -2946,8 +2955,9 @@ In `client/messages/en/skills.json`, inside `detail`, add:
 
 ```tsx
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+// No `@testing-library/user-event` in this repo — use fireEvent, and remember it
+// REPLACES an input's value rather than appending to it.
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { Skill } from "@devdigest/shared";
 import messages from "../../../../../../../messages/en/skills.json";
@@ -2988,17 +2998,17 @@ function renderTab(skill: Skill = SKILL) {
 }
 
 describe("Skill ConfigTab", () => {
-  it("marks the form unsaved once the body changes", async () => {
+  it("marks the form unsaved once the body changes", () => {
     renderTab();
     expect(screen.queryByText("unsaved")).not.toBeInTheDocument();
-    await userEvent.type(screen.getByDisplayValue("# Rule"), " more");
+    fireEvent.change(screen.getByDisplayValue("# Rule"), { target: { value: "# Rule more" } });
     expect(screen.getByText("unsaved")).toBeInTheDocument();
   });
 
-  it("saves the edited body through the update hook", async () => {
+  it("saves the edited body through the update hook", () => {
     renderTab();
-    await userEvent.type(screen.getByDisplayValue("# Rule"), " more");
-    await userEvent.click(screen.getByText("Save"));
+    fireEvent.change(screen.getByDisplayValue("# Rule"), { target: { value: "# Rule more" } });
+    fireEvent.click(screen.getByText("Save"));
     expect(mutate).toHaveBeenCalledWith(
       expect.objectContaining({ id: "s1", patch: expect.objectContaining({ body: "# Rule more" }) }),
       expect.anything(),
@@ -3388,8 +3398,8 @@ describe("diffLines", () => {
 
 ```tsx
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+// No `@testing-library/user-event` in this repo — use fireEvent.
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { Skill } from "@devdigest/shared";
 import messages from "../../../../../../../messages/en/skills.json";
@@ -3444,23 +3454,23 @@ describe("VersionsTab", () => {
     expect(screen.getByText("Current")).toBeInTheDocument();
   });
 
-  it("restores after confirmation", async () => {
+  it("restores after confirmation", () => {
     vi.stubGlobal("confirm", vi.fn(() => true));
     renderTab();
-    await userEvent.click(screen.getByText("Restore"));
+    fireEvent.click(screen.getByText("Restore"));
     expect(restore).toHaveBeenCalledWith({ id: "s1", version: 1 }, expect.anything());
   });
 
-  it("does not restore when the confirm is dismissed", async () => {
+  it("does not restore when the confirm is dismissed", () => {
     vi.stubGlobal("confirm", vi.fn(() => false));
     renderTab();
-    await userEvent.click(screen.getByText("Restore"));
+    fireEvent.click(screen.getByText("Restore"));
     expect(restore).not.toHaveBeenCalled();
   });
 
-  it("shows the diff of a past version against the current body", async () => {
+  it("shows the diff of a past version against the current body", () => {
     renderTab();
-    await userEvent.click(screen.getByText("Diff"));
+    fireEvent.click(screen.getByText("Diff"));
     expect(screen.getByText("# One")).toBeInTheDocument();
     expect(screen.getByText("# Two")).toBeInTheDocument();
   });
@@ -3693,8 +3703,8 @@ git commit -m "feat(skills): version history with a client-side line diff and re
 
 ```tsx
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+// No `@testing-library/user-event` in this repo — use fireEvent.
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { Agent } from "@devdigest/shared";
 import messages from "../../../../../../../messages/en/agents.json";
@@ -3755,15 +3765,15 @@ describe("SkillsTab", () => {
   // `Toggle` renders its own <button role="switch"> and takes no label prop, so
   // the switches are addressed by the order the component guarantees: attached
   // skills first (in prompt order), then the rest of the library.
-  it("attaching a skill posts the full ordered set", async () => {
+  it("attaching a skill posts the full ordered set", () => {
     renderTab();
-    await userEvent.click(screen.getAllByRole("switch")[1]!); // mocking-boundaries
+    fireEvent.click(screen.getAllByRole("switch")[1]!); // mocking-boundaries
     expect(setSkills).toHaveBeenCalledWith(["s1", "s2"]);
   });
 
-  it("detaching a skill posts the remaining set", async () => {
+  it("detaching a skill posts the remaining set", () => {
     renderTab();
-    await userEvent.click(screen.getAllByRole("switch")[0]!); // assertion-quality
+    fireEvent.click(screen.getAllByRole("switch")[0]!); // assertion-quality
     expect(setSkills).toHaveBeenCalledWith([]);
   });
 
