@@ -2976,7 +2976,9 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { Skill } from "@devdigest/shared";
-import messages from "../../../../../../../messages/en/skills.json";
+// 8 levels, not 7: `messages/` sits beside `src/`, one above it, while the
+// sibling `lib/` imports in this file legitimately take 7.
+import messages from "../../../../../../../../messages/en/skills.json";
 import { ToastProvider } from "../../../../../../../lib/toast";
 
 const mutate = vi.fn();
@@ -3418,7 +3420,9 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { Skill } from "@devdigest/shared";
-import messages from "../../../../../../../messages/en/skills.json";
+// 8 levels, not 7: `messages/` sits beside `src/`, one above it, while the
+// sibling `lib/` imports in this file legitimately take 7.
+import messages from "../../../../../../../../messages/en/skills.json";
 import { ToastProvider } from "../../../../../../../lib/toast";
 
 const restore = vi.fn();
