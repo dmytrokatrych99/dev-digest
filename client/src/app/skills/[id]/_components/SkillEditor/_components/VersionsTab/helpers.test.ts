@@ -37,4 +37,11 @@ describe("diffLines", () => {
       { text: "a", kind: "add" },
     ]);
   });
+
+  it("skips the LCS table and returns the caller's message when it would be huge", () => {
+    // Mostly-newline bodies: short in chars, huge in line count. 1100 x 1100
+    // lines is already over the 1,000,000-cell guard.
+    const huge = "\n".repeat(1100);
+    expect(diffLines(huge, huge, "too large")).toEqual([{ text: "too large", kind: "ctx" }]);
+  });
 });

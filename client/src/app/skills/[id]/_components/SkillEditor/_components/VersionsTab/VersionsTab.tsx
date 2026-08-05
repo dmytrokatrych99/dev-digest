@@ -81,11 +81,13 @@ export function VersionsTab({ skill }: { skill: Skill }) {
           </div>
           {openDiff === v.version && (
             <div className="mono">
-              {diffLines(v.body, skill.body).map((line, i) => (
-                <div key={i} style={s.diffLine(line.kind)}>
-                  {line.text}
-                </div>
-              ))}
+              {diffLines(v.body, skill.body, t("detail.editor.versions.diffTooLarge")).map(
+                (line, i) => (
+                  <div key={i} style={s.diffLine(line.kind)}>
+                    {line.text}
+                  </div>
+                ),
+              )}
             </div>
           )}
         </div>
