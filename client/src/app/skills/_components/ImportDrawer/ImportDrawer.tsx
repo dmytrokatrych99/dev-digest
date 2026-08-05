@@ -41,6 +41,21 @@ export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => 
     onClose();
   };
 
+  // A parsed preview belongs to the File tab and MUST NOT leak into what the
+  // Create tab shows or saves — a `preview` object surviving a switch to
+  // Create used to still drive that tab's fields (and its Save), so the
+  // screen showed one thing (the Create tab's own, empty content) while the
+  // POST silently sent another (the parsed name/description/type/body, with
+  // the front-matter-stripping and truncation a re-displayed body would have
+  // shown). Every field's value/onChange and the Save routing below gate on
+  // this one computed flag rather than four independent `preview ? … : …`
+  // checks that can drift out of sync (the Name field split its value and
+  // onChange across such a ternary once already). Deliberately NOT clearing
+  // `preview` on a tab switch: a round-trip back to the File tab must still
+  // show — and save — the preview the user parsed and edited, not force a
+  // re-parse of content that's still sitting there correct.
+  const showPreview = tab === "file" && preview !== null;
+
   const parse = async () => setPreview(await importPreview.mutateAsync({ filename, content: body }));
 
   const saveCreated = async () => {
@@ -90,26 +105,30 @@ export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => 
       <div style={s.body}>
         <FormField label={t("file.nameLabel")} hint={t("file.nameHint")}>
           <TextInput
-            value={preview ? preview.name : name}
-            onChange={preview ? (v) => setPreview({ ...preview, name: v }) : setName}
+            value={showPreview && preview ? preview.name : name}
+            onChange={
+              showPreview && preview ? (v) => setPreview({ ...preview, name: v }) : setName
+            }
             placeholder={t("file.namePlaceholder")}
           />
         </FormField>
 
         <FormField label={t("file.descriptionLabel")}>
           <TextInput
-            value={preview ? preview.description : description}
+            value={showPreview && preview ? preview.description : description}
             onChange={
-              preview ? (v) => setPreview({ ...preview, description: v }) : setDescription
+              showPreview && preview
+                ? (v) => setPreview({ ...preview, description: v })
+                : setDescription
             }
           />
         </FormField>
 
         <FormField label={t("file.typeLabel")}>
           <SelectInput
-            value={preview ? preview.type : type}
+            value={showPreview && preview ? preview.type : type}
             onChange={
-              preview
+              showPreview && preview
                 ? (v) => setPreview({ ...preview, type: v as SkillType })
                 : (v) => setType(v as SkillType)
             }
@@ -121,18 +140,21 @@ export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => 
 
         <FormField label={t("file.bodyLabel")} hint={t("file.bodyHint")}>
           <Textarea
-            value={preview?.body ?? body}
-            onChange={preview ? (v) => setPreview({ ...preview, body: v }) : setBody}
+            value={showPreview && preview ? preview.body : body}
+            onChange={
+              showPreview && preview ? (v) => setPreview({ ...preview, body: v }) : setBody
+            }
             rows={12}
             placeholder={t("file.bodyPlaceholder")}
           />
         </FormField>
 
-        {preview?.warnings.map((w) => (
-          <div key={w} style={s.warnings}>
-            {w}
-          </div>
-        ))}
+        {showPreview &&
+          preview?.warnings.map((w) => (
+            <div key={w} style={s.warnings}>
+              {w}
+            </div>
+          ))}
 
         <div style={s.actions}>
           {tab === "file" && !preview && (
@@ -140,11 +162,11 @@ export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => 
               {importPreview.isPending ? t("file.importing") : t("file.import")}
             </Button>
           )}
-          {(tab === "create" || (tab === "file" && preview)) && (
+          {(tab === "create" || showPreview) && (
             <Button
               kind="primary"
-              onClick={tab === "file" && preview ? savePreview : saveCreated}
-              disabled={!(preview?.body ?? body) || create.isPending}
+              onClick={showPreview ? savePreview : saveCreated}
+              disabled={!(showPreview && preview ? preview.body : body) || create.isPending}
             >
               {create.isPending ? t("file.importing") : t("preview.save")}
             </Button>

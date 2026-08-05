@@ -119,7 +119,7 @@ describe("ImportDrawer", () => {
     });
   });
 
-  it("Create tab's Save goes through saveCreated, not a leftover file-tab preview", async () => {
+  it("Create tab shows and saves its own content, never a leftover file-tab preview", async () => {
     renderDrawer();
     // Parse a preview on the File tab first…
     fireEvent.click(screen.getByText("From file"));
@@ -130,16 +130,70 @@ describe("ImportDrawer", () => {
     fireEvent.click(screen.getByText("Import skill"));
     await screen.findByText("front-matter stripped");
 
-    // …then switch back to Create without clearing `preview`. Before the fix,
-    // the Save button's condition was `tab === "create" || preview`, so this
-    // click went through `savePreview`, sending the PARSED description
-    // ("Be careful.") instead of the Create tab's own (untouched, empty) one.
+    // …then switch to Create WITHOUT clearing `preview` (a round-trip back to
+    // File must still see it — see the test below). Before this fix, the
+    // preview kept driving every field's value AND the Save routing on
+    // whatever tab was showing, so Create displayed its own (empty) fields
+    // while quietly still being wired to save the PARSED ones — a silent
+    // swap the disabled front-matter-stripped/truncated body would have hidden
+    // completely. The invariant under test: what's on screen is what gets
+    // POSTed, on every tab.
     fireEvent.click(screen.getByText("Create"));
+
+    // The screen must show the Create tab's own fields, not the parsed
+    // preview's. Name and description were never typed into on this tab, so
+    // they read empty; body still holds what was typed BEFORE parsing (name/
+    // body/description/type are each ONE shared control, not two tab-scoped
+    // copies) — critically, NOT the preview's front-matter-stripped,
+    // truncated body, which is the exact content the regression silently
+    // swapped in underneath an unchanged-looking screen.
+    expect(screen.queryByDisplayValue("Imported rule")).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Be careful.")).not.toBeInTheDocument();
+    const bodyField = screen.getByPlaceholderText("# Rule\nDescribe the rule…", {
+      collapseWhitespace: false,
+    });
+    expect(bodyField).toHaveValue("# Imported rule");
+    expect(bodyField).not.toHaveValue("# Imported rule\nBe careful.");
+
     fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() => expect(createSkill).toHaveBeenCalled());
     const payload = createSkill.mock.calls.at(-1)![0];
-    expect(payload.description).toBe("");
+    // Exactly what was on screen: the pre-parse body, empty description,
+    // default type, no name — never the preview's parsed/derived values.
+    expect(payload).toEqual(
+      expect.objectContaining({ description: "", type: "custom", body: "# Imported rule" }),
+    );
+    expect(payload).not.toHaveProperty("name");
+  });
+
+  it("a tab round-trip back to File still shows and saves the edited preview", async () => {
+    renderDrawer();
+    fireEvent.click(screen.getByText("From file"));
+    fireEvent.change(
+      screen.getByPlaceholderText("# Rule\nDescribe the rule…", { collapseWhitespace: false }),
+      { target: { value: "# Imported rule" } },
+    );
+    fireEvent.click(screen.getByText("Import skill"));
+    await screen.findByText("front-matter stripped");
+
+    // Edit the parsed preview, leave for Create, then come back.
+    fireEvent.change(screen.getByDisplayValue("Imported rule"), {
+      target: { value: "edited-name" },
+    });
+    fireEvent.click(screen.getByText("Create"));
+    fireEvent.click(screen.getByText("From file"));
+
+    // The round trip must not have discarded or reset the edit.
+    expect(screen.getByDisplayValue("edited-name")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Save"));
+
+    await waitFor(() => {
+      expect(createSkill).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "edited-name", body: "# Imported rule\nBe careful." }),
+      );
+    });
   });
 
   it("clears the form when the drawer is closed, so reopening starts fresh", () => {
