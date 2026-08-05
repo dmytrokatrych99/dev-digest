@@ -411,11 +411,17 @@ d('A2 reviews + agents (Testcontainers pg)', () => {
       })
     ).json();
 
-    // Two skills; the second is disabled and must not reach the prompt.
-    const enabled = await app.inject({
+    // Three skills: two enabled (order matters between them) and one disabled,
+    // which must not reach the prompt at all.
+    const a = await app.inject({
       method: 'POST',
       url: '/skills',
-      payload: { name: 'inject-me', body: '# Injected rule\nAlways cite file:line.' },
+      payload: { name: 'inject-me-a', body: '# Injected rule A\nAlways cite file:line.' },
+    });
+    const b = await app.inject({
+      method: 'POST',
+      url: '/skills',
+      payload: { name: 'inject-me-b', body: '# Injected rule B\nName the exact mechanism.' },
     });
     const disabled = await app.inject({
       method: 'POST',
@@ -426,15 +432,30 @@ d('A2 reviews + agents (Testcontainers pg)', () => {
     await app.inject({
       method: 'POST',
       url: `/agents/${agent.id}/skills`,
-      payload: { skill_ids: [enabled.json().id, disabled.json().id] },
+      payload: { skill_ids: [a.json().id, b.json().id, disabled.json().id] },
     });
 
     const { runId } = await runReviewAndWait(app, pr.id, agent.id);
     const trace = (await app.inject({ method: 'GET', url: `/runs/${runId}/trace` })).json();
+    const skills = trace.prompt_assembly.skills as string;
 
-    expect(trace.prompt_assembly.skills).toContain('# Injected rule');
-    expect(trace.prompt_assembly.skills).not.toContain('# Skipped rule');
+    expect(skills).toContain('# Injected rule A');
+    expect(skills).toContain('# Injected rule B');
+    expect(skills).not.toContain('# Skipped rule');
     expect(trace.prompt_assembly.user).toContain('## Skills / rules');
+    expect(skills.indexOf('# Injected rule A')).toBeLessThan(skills.indexOf('# Injected rule B'));
+
+    // Reverse the link order and re-run: the prompt order must flip too.
+    await app.inject({
+      method: 'POST',
+      url: `/agents/${agent.id}/skills`,
+      payload: { skill_ids: [b.json().id, a.json().id, disabled.json().id] },
+    });
+    const { runId: runId2 } = await runReviewAndWait(app, pr.id, agent.id, 2);
+    const trace2 = (await app.inject({ method: 'GET', url: `/runs/${runId2}/trace` })).json();
+    const skills2 = trace2.prompt_assembly.skills as string;
+
+    expect(skills2.indexOf('# Injected rule B')).toBeLessThan(skills2.indexOf('# Injected rule A'));
 
     await app.close();
   });
