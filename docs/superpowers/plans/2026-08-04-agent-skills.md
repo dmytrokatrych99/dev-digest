@@ -2401,7 +2401,9 @@ describe("filterSkills", () => {
 describe("SkillsListView", () => {
   it("renders the heading and every skill", () => {
     renderView();
-    expect(screen.getByText("Skills")).toBeInTheDocument();
+    // The sidebar renders a "Skills" nav link too, so query the page heading
+    // by role rather than by text.
+    expect(screen.getByRole("heading", { name: "Skills" })).toBeInTheDocument();
     expect(screen.getByText("assertion-quality")).toBeInTheDocument();
     expect(screen.getByText("mocking-boundaries")).toBeInTheDocument();
   });
@@ -3727,7 +3729,8 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { Agent } from "@devdigest/shared";
-import messages from "../../../../../../../messages/en/agents.json";
+// 8 ups: `messages/` sits beside `src/`. The `lib/` imports below take 7.
+import messages from "../../../../../../../../messages/en/agents.json";
 import { moveSkill } from "./helpers";
 
 const setSkills = vi.fn();
@@ -3810,7 +3813,8 @@ Extend `AgentEditor.test.tsx` with a tab-switch case (the mock at the top of tha
 ```tsx
   it("renders the Skills tab when tab=skills", () => {
     renderWithIntl(<AgentEditor agent={AGENT} tab="skills" onTab={() => {}} />);
-    expect(screen.getByText("Skills")).toBeInTheDocument();
+    // The tab button always renders "Skills" too, so query the heading by role.
+    expect(screen.getByRole("heading", { name: "Skills" })).toBeInTheDocument();
     expect(screen.queryByText("Configuration")).not.toBeInTheDocument();
   });
 ```
@@ -3871,8 +3875,8 @@ import React from "react";
 import { useTranslations } from "next-intl";
 import { Button, Skeleton, Toggle } from "@devdigest/ui";
 import type { Agent } from "@devdigest/shared";
-import { useSkills } from "../../../../../../lib/hooks/skills";
-import { useAgentSkills, useSetAgentSkills } from "../../../../../../lib/hooks/agents";
+import { useSkills } from "../../../../../../../lib/hooks/skills";
+import { useAgentSkills, useSetAgentSkills } from "../../../../../../../lib/hooks/agents";
 import { moveSkill } from "./helpers";
 import { s } from "./styles";
 
