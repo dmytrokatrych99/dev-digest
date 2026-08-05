@@ -5,18 +5,23 @@
 
 import React from "react";
 import { useTranslations } from "next-intl";
-import { Button, Drawer, FormField, Tabs, TextInput, Textarea } from "@devdigest/ui";
-import type { SkillImportPreview } from "@devdigest/shared";
+import { Button, Drawer, FormField, SelectInput, Tabs, TextInput, Textarea } from "@devdigest/ui";
+import type { SkillImportPreview, SkillType } from "@devdigest/shared";
 import { useCreateSkill, useImportSkillPreview } from "../../../../lib/hooks/skills";
+import { SKILL_TYPE_VALUES } from "../../[id]/_components/SkillEditor/constants";
 import { s } from "./styles";
 
 export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useTranslations("skills");
   const [tab, setTab] = React.useState("create");
   const [name, setName] = React.useState("");
+  const [description, setDescription] = React.useState("");
+  const [type, setType] = React.useState<SkillType>("custom");
   const [body, setBody] = React.useState("");
   const [filename, setFilename] = React.useState("pasted.md");
   const [preview, setPreview] = React.useState<SkillImportPreview | null>(null);
+
+  const typeOptions = SKILL_TYPE_VALUES.map((v) => ({ value: v, label: t(`listItem.type.${v}`) }));
 
   const importPreview = useImportSkillPreview();
   const create = useCreateSkill();
@@ -24,6 +29,8 @@ export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => 
   const reset = () => {
     setTab("create");
     setName("");
+    setDescription("");
+    setType("custom");
     setBody("");
     setPreview(null);
     setFilename("pasted.md");
@@ -37,7 +44,7 @@ export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => 
   const parse = async () => setPreview(await importPreview.mutateAsync({ filename, content: body }));
 
   const saveCreated = async () => {
-    await create.mutateAsync({ ...(name ? { name } : {}), body });
+    await create.mutateAsync({ ...(name ? { name } : {}), description, type, body });
     reset();
     onClose();
   };
@@ -86,6 +93,27 @@ export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => 
             value={preview ? preview.name : name}
             onChange={preview ? (v) => setPreview({ ...preview, name: v }) : setName}
             placeholder={t("file.namePlaceholder")}
+          />
+        </FormField>
+
+        <FormField label={t("file.descriptionLabel")}>
+          <TextInput
+            value={preview ? preview.description : description}
+            onChange={
+              preview ? (v) => setPreview({ ...preview, description: v }) : setDescription
+            }
+          />
+        </FormField>
+
+        <FormField label={t("file.typeLabel")}>
+          <SelectInput
+            value={preview ? preview.type : type}
+            onChange={
+              preview
+                ? (v) => setPreview({ ...preview, type: v as SkillType })
+                : (v) => setType(v as SkillType)
+            }
+            options={typeOptions}
           />
         </FormField>
 

@@ -93,6 +93,32 @@ describe("ImportDrawer", () => {
     });
   });
 
+  it("sends an edited description and type, not the parsed ones, when Save is clicked", async () => {
+    renderDrawer();
+    fireEvent.click(screen.getByText("From file"));
+    fireEvent.change(
+      screen.getByPlaceholderText("# Rule\nDescribe the rule…", { collapseWhitespace: false }),
+      { target: { value: "# Imported rule" } },
+    );
+    fireEvent.click(screen.getByText("Import skill"));
+    await screen.findByText("front-matter stripped");
+
+    // The description field is pre-filled with the parsed preview's value —
+    // find it by that value rather than by label (FormField's <label> isn't
+    // wired to the input via htmlFor/id).
+    fireEvent.change(screen.getByDisplayValue("Be careful."), {
+      target: { value: "Edited description" },
+    });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "security" } });
+    fireEvent.click(await screen.findByText("Save"));
+
+    await waitFor(() => {
+      expect(createSkill).toHaveBeenCalledWith(
+        expect.objectContaining({ description: "Edited description", type: "security" }),
+      );
+    });
+  });
+
   it("Create tab's Save goes through saveCreated, not a leftover file-tab preview", async () => {
     renderDrawer();
     // Parse a preview on the File tab first…
@@ -106,15 +132,14 @@ describe("ImportDrawer", () => {
 
     // …then switch back to Create without clearing `preview`. Before the fix,
     // the Save button's condition was `tab === "create" || preview`, so this
-    // click went through `savePreview` (which always sends `description` and
-    // `type`) instead of `saveCreated`, even on the Create tab.
+    // click went through `savePreview`, sending the PARSED description
+    // ("Be careful.") instead of the Create tab's own (untouched, empty) one.
     fireEvent.click(screen.getByText("Create"));
     fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() => expect(createSkill).toHaveBeenCalled());
     const payload = createSkill.mock.calls.at(-1)![0];
-    expect(payload).not.toHaveProperty("description");
-    expect(payload).not.toHaveProperty("type");
+    expect(payload.description).toBe("");
   });
 
   it("clears the form when the drawer is closed, so reopening starts fresh", () => {

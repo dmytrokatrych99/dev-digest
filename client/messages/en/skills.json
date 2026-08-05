@@ -78,6 +78,8 @@
     "nameLabel": "Skill name",
     "nameHint": "Optional — derived from the first heading if blank.",
     "namePlaceholder": "pr-quality-rubric",
+    "descriptionLabel": "Description",
+    "typeLabel": "Type",
     "bodyLabel": "Skill body (Markdown)",
     "bodyHint": "This text is sent to the model as instructions, in the order the skill is attached — never paste a rubric you would not want followed.",
     "bodyPlaceholder": "# Rule\nDescribe the rule…",
