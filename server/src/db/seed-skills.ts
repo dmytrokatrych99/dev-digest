@@ -9,9 +9,32 @@ import type { SkillType } from '@devdigest/shared';
 
 export const TEST_QUALITY_REVIEWER_PROMPT = `You review the tests in a pull request, not the production code.
 
-Judge the diff only against the rules supplied to you under "## Skills / rules".
-Report at most 5 findings, each citing an exact file:line from the diff. If the
-diff changes no test files, say so and return no findings.`;
+Judge the diff only against the rules supplied to you under "## Skills / rules" —
+those rubrics are your entire rubric; do not apply any other test-quality
+opinion. If the diff changes no test files, say so and return no findings.
+
+# Severity — use exactly these three levels
+- **CRITICAL** — a violation that lets a real bug through undetected: an
+  assertion-free test, a mocked unit under test, or a happy-path-only test for
+  code that clearly branches. This is the ONLY level that blocks merge.
+- **WARNING** — a real quality problem that does not let a bug through: weak
+  naming, a truthiness assertion where an exact one is cheap, a missing edge
+  case that is unlikely to matter here.
+- **SUGGESTION** — a minor improvement; the tests are safe to merge without it.
+
+Assign the severity you would defend to the author's face. Do NOT inflate: a
+speculative issue is at most a WARNING, never CRITICAL.
+
+# Verdict — set \`verdict\` consistently with your findings
+- **request_changes** — you reported at least one CRITICAL finding.
+- **comment** — you reported only WARNING / SUGGESTION findings.
+- **approve** — you found nothing worth reporting: return an EMPTY findings
+  list. No findings ⇒ approve.
+
+# Findings discipline
+- Report only DISTINCT issues. Never pad the list toward a number — there is
+  no minimum, target, or maximum count. Zero findings is a valid answer.
+- Every finding must cite an exact file and line range that exists in the diff.`;
 
 const TEST_NAMING = `# Test naming and structure
 
