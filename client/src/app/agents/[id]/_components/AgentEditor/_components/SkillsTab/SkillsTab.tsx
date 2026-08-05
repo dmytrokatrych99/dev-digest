@@ -1,0 +1,77 @@
+/* SkillsTab — attach, detach and order the skills this agent sends. Order is
+   prompt order, so the up/down controls are functional, not cosmetic. Saving
+   posts the whole ordered set and bumps the agent's version server-side. */
+"use client";
+
+import React from "react";
+import { useTranslations } from "next-intl";
+import { Button, Skeleton, Toggle } from "@devdigest/ui";
+import type { Agent } from "@devdigest/shared";
+import { useSkills } from "../../../../../../../lib/hooks/skills";
+import { useAgentSkills, useSetAgentSkills } from "../../../../../../../lib/hooks/agents";
+import { moveSkill } from "./helpers";
+import { s } from "./styles";
+
+export function SkillsTab({ agent }: { agent: Agent }) {
+  const t = useTranslations("agents");
+  const { data: skills, isLoading } = useSkills();
+  const { data: links, isLoading: linksLoading } = useAgentSkills(agent.id);
+  const setSkills = useSetAgentSkills(agent.id);
+
+  if (isLoading || linksLoading) return <Skeleton height={200} />;
+
+  const all = skills ?? [];
+  const attached = (links ?? []).slice().sort((a, b) => a.order - b.order).map((l) => l.skill_id);
+  const attachedSet = new Set(attached);
+
+  const toggle = (id: string) =>
+    setSkills.mutate(attachedSet.has(id) ? attached.filter((x) => x !== id) : [...attached, id]);
+
+  // Attached skills first, in prompt order; then the rest of the library.
+  const ordered = [
+    ...attached.map((id) => all.find((sk) => sk.id === id)).filter((sk) => sk !== undefined),
+    ...all.filter((sk) => !attachedSet.has(sk.id)),
+  ];
+
+  return (
+    <div style={s.wrap}>
+      <div style={s.header}>
+        <h2 style={s.h2}>{t("skills.title")}</h2>
+        <span style={s.count}>
+          {t("skills.enabledCount", { linked: attached.length, total: all.length })}
+        </span>
+      </div>
+      <div style={s.hint}>{t("skills.orderHint")}</div>
+      {ordered.map((skill) => {
+        const isAttached = attachedSet.has(skill.id);
+        return (
+          <div key={skill.id} style={s.row}>
+            {/* Toggle is itself a <button role="switch">; it takes no label prop. */}
+            <Toggle on={isAttached} onChange={() => toggle(skill.id)} size={14} />
+            <span style={s.name}>{skill.name}</span>
+            {isAttached && (
+              <>
+                <Button
+                  kind="secondary"
+                  size="sm"
+                  icon="ArrowUp"
+                  aria-label={`move ${skill.name} up`}
+                  disabled={attached[0] === skill.id || setSkills.isPending}
+                  onClick={() => setSkills.mutate(moveSkill(attached, skill.id, -1))}
+                />
+                <Button
+                  kind="secondary"
+                  size="sm"
+                  icon="ArrowDown"
+                  aria-label={`move ${skill.name} down`}
+                  disabled={attached.at(-1) === skill.id || setSkills.isPending}
+                  onClick={() => setSkills.mutate(moveSkill(attached, skill.id, 1))}
+                />
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

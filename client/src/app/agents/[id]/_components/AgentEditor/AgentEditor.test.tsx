@@ -9,6 +9,13 @@ import { ToastProvider } from "../../../../../lib/toast";
 vi.mock("../../../../../lib/hooks/agents", () => ({
   useUpdateAgent: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false, data: undefined }),
   useProviderModels: () => ({ data: [{ id: "gpt-4.1", provider: "openai" }] }),
+  useAgentSkills: () => ({ data: [], isLoading: false }),
+  useSetAgentSkills: () => ({ mutate: vi.fn(), isPending: false }),
+}));
+
+// Rendered only by the tab-switch test below, which puts tab="skills".
+vi.mock("../../../../../lib/hooks/skills", () => ({
+  useSkills: () => ({ data: [], isLoading: false }),
 }));
 
 import { AgentEditor } from "./AgentEditor";
@@ -45,5 +52,15 @@ describe("A2 Agent Editor (smoke)", () => {
     expect(screen.getByText("Config")).toBeInTheDocument();
     expect(screen.getByText("Configuration")).toBeInTheDocument();
     expect(screen.getByText("Save agent")).toBeInTheDocument();
+  });
+
+  it("renders the Skills tab when tab=skills", () => {
+    renderWithIntl(<AgentEditor agent={AGENT} tab="skills" onTab={() => {}} />);
+    // getByText("Skills") is ambiguous here — the tab bar always renders a
+    // "Skills" tab button alongside "Config", regardless of which is active.
+    // The heading is SkillsTab's own content, so it's what proves this body
+    // (not ConfigTab) rendered.
+    expect(screen.getByRole("heading", { name: "Skills" })).toBeInTheDocument();
+    expect(screen.queryByText("Configuration")).not.toBeInTheDocument();
   });
 });
