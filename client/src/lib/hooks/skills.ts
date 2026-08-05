@@ -68,6 +68,10 @@ export function useDeleteSkill() {
       qc.invalidateQueries({ queryKey: ["skills"] });
       qc.removeQueries({ queryKey: ["skill", id] });
       qc.removeQueries({ queryKey: ["skill-versions", id] });
+      // Deleting a skill cascades agent_skills server-side, so every agent's
+      // linked-skills view and skill_count are stale too.
+      qc.invalidateQueries({ queryKey: ["agents"] });
+      qc.invalidateQueries({ queryKey: ["agent-skills"] });
     },
   });
 }
