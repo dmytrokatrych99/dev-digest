@@ -14,7 +14,7 @@ const importPreview = vi.fn(async () => ({
   body: "# Imported rule\nBe careful.",
   warnings: ["front-matter stripped"],
 }));
-const createSkill = vi.fn(async () => ({ id: "s9" }));
+const createSkill = vi.fn(async (_input: Record<string, unknown>) => ({ id: "s9" }));
 
 vi.mock("../../../../lib/hooks/skills", () => ({
   useImportSkillPreview: () => ({ mutateAsync: importPreview, isPending: false }),
@@ -25,10 +25,10 @@ import { ImportDrawer } from "./ImportDrawer";
 
 afterEach(cleanup);
 
-function renderDrawer() {
+function renderDrawer(onClose: () => void = () => {}) {
   return render(
     <NextIntlClientProvider locale="en" messages={{ skills: messages }}>
-      <ImportDrawer open onClose={() => {}} />
+      <ImportDrawer open onClose={onClose} />
     </NextIntlClientProvider>,
   );
 }
@@ -91,5 +91,47 @@ describe("ImportDrawer", () => {
     await waitFor(() => {
       expect(createSkill).toHaveBeenCalledWith(expect.objectContaining({ name: "renamed-rule" }));
     });
+  });
+
+  it("Create tab's Save goes through saveCreated, not a leftover file-tab preview", async () => {
+    renderDrawer();
+    // Parse a preview on the File tab first…
+    fireEvent.click(screen.getByText("From file"));
+    fireEvent.change(
+      screen.getByPlaceholderText("# Rule\nDescribe the rule…", { collapseWhitespace: false }),
+      { target: { value: "# Imported rule" } },
+    );
+    fireEvent.click(screen.getByText("Import skill"));
+    await screen.findByText("front-matter stripped");
+
+    // …then switch back to Create without clearing `preview`. Before the fix,
+    // the Save button's condition was `tab === "create" || preview`, so this
+    // click went through `savePreview` (which always sends `description` and
+    // `type`) instead of `saveCreated`, even on the Create tab.
+    fireEvent.click(screen.getByText("Create"));
+    fireEvent.click(screen.getByText("Save"));
+
+    await waitFor(() => expect(createSkill).toHaveBeenCalled());
+    const payload = createSkill.mock.calls.at(-1)![0];
+    expect(payload).not.toHaveProperty("description");
+    expect(payload).not.toHaveProperty("type");
+  });
+
+  it("clears the form when the drawer is closed, so reopening starts fresh", () => {
+    const onClose = vi.fn();
+    renderDrawer(onClose);
+    fireEvent.click(screen.getByText("From file"));
+    fireEvent.change(
+      screen.getByPlaceholderText("# Rule\nDescribe the rule…", { collapseWhitespace: false }),
+      { target: { value: "leftover body" } },
+    );
+    fireEvent.click(screen.getByText("Cancel"));
+
+    expect(onClose).toHaveBeenCalled();
+    // The drawer stays mounted (rendered with `open` unconditionally) so its
+    // own reset is directly observable: back on Create, the body is empty.
+    expect(
+      screen.getByPlaceholderText("# Rule\nDescribe the rule…", { collapseWhitespace: false }),
+    ).toHaveValue("");
   });
 });

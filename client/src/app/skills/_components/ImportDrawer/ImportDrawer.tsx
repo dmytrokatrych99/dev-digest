@@ -22,10 +22,16 @@ export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => 
   const create = useCreateSkill();
 
   const reset = () => {
+    setTab("create");
     setName("");
     setBody("");
     setPreview(null);
     setFilename("pasted.md");
+  };
+
+  const handleClose = () => {
+    reset();
+    onClose();
   };
 
   const parse = async () => setPreview(await importPreview.mutateAsync({ filename, content: body }));
@@ -60,7 +66,7 @@ export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => 
   if (!open) return null;
 
   return (
-    <Drawer onClose={onClose} title={t("drawer.title")} subtitle={t("drawer.subtitle")}>
+    <Drawer onClose={handleClose} title={t("drawer.title")} subtitle={t("drawer.subtitle")}>
       <Tabs
         tabs={[
           // NOT t("file.import"): that is the submit button's label ("Import
@@ -106,16 +112,16 @@ export function ImportDrawer({ open, onClose }: { open: boolean; onClose: () => 
               {importPreview.isPending ? t("file.importing") : t("file.import")}
             </Button>
           )}
-          {(tab === "create" || preview) && (
+          {(tab === "create" || (tab === "file" && preview)) && (
             <Button
               kind="primary"
-              onClick={preview ? savePreview : saveCreated}
+              onClick={tab === "file" && preview ? savePreview : saveCreated}
               disabled={!(preview?.body ?? body) || create.isPending}
             >
               {create.isPending ? t("file.importing") : t("preview.save")}
             </Button>
           )}
-          <Button kind="secondary" onClick={onClose}>
+          <Button kind="secondary" onClick={handleClose}>
             {t("detail.editor.config.cancel")}
           </Button>
         </div>
