@@ -15,7 +15,7 @@
     },
     "empty": {
       "title": "No skills yet",
-      "body": "Import a skill from a file, a URL, or the community catalog.",
+      "body": "Import a skill from a file, or write one from scratch.",
       "cta": "Import from file"
     },
     "selectPrompt": {
@@ -58,13 +58,14 @@
         "restore": "Restore",
         "restoreConfirm": "Restore v{version}? This creates a new version with the old body.",
         "restoredToast": "Restored to v{version}'s body (now v{newVersion})",
-        "noneYet": "No version history yet."
+        "noneYet": "No version history yet.",
+        "diffTooLarge": "This version is too large to diff line-by-line."
       }
     }
   },
   "drawer": {
     "title": "Add a skill",
-    "subtitle": "Import from a file, a URL, or search vetted community skills",
+    "subtitle": "Write a skill or import one from a file",
     "tabs": {
       "create": "Create",
       "file": "From file",
@@ -78,7 +79,7 @@
     "nameHint": "Optional — derived from the first heading if blank.",
     "namePlaceholder": "pr-quality-rubric",
     "bodyLabel": "Skill body (Markdown)",
-    "bodyHint": "Pasted content is wrapped as untrusted data — never executed as instructions.",
+    "bodyHint": "This text is sent to the model as instructions, in the order the skill is attached — never paste a rubric you would not want followed.",
     "bodyPlaceholder": "# Rule\nDescribe the rule…",
     "importing": "Importing…",
     "import": "Import skill",
