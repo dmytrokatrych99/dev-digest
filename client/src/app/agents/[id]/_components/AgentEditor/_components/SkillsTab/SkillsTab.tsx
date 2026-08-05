@@ -55,7 +55,7 @@ export function SkillsTab({ agent }: { agent: Agent }) {
                   kind="secondary"
                   size="sm"
                   icon="ArrowUp"
-                  aria-label={`move ${skill.name} up`}
+                  aria-label={t("skills.moveUp", { name: skill.name })}
                   disabled={attached[0] === skill.id || setSkills.isPending}
                   onClick={() => setSkills.mutate(moveSkill(attached, skill.id, -1))}
                 />
@@ -63,7 +63,7 @@ export function SkillsTab({ agent }: { agent: Agent }) {
                   kind="secondary"
                   size="sm"
                   icon="ArrowDown"
-                  aria-label={`move ${skill.name} down`}
+                  aria-label={t("skills.moveDown", { name: skill.name })}
                   disabled={attached.at(-1) === skill.id || setSkills.isPending}
                   onClick={() => setSkills.mutate(moveSkill(attached, skill.id, 1))}
                 />

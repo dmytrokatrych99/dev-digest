@@ -18,9 +18,15 @@ vi.mock("../../../../../../../lib/hooks/skills", () => ({
   }),
 }));
 
+// Mutable objects (rather than fixed literals in the factories) let the
+// pending-mutation test attach both skills and flip `isPending`, just for its
+// own render, without disturbing the single-attached fixture the other tests share.
+const agentSkillsState = { data: [{ agent_id: "ag1", skill_id: "s1", order: 0 }], isLoading: false };
+const setSkillsState = { mutate: setSkills, isPending: false };
+
 vi.mock("../../../../../../../lib/hooks/agents", () => ({
-  useAgentSkills: () => ({ data: [{ agent_id: "ag1", skill_id: "s1", order: 0 }], isLoading: false }),
-  useSetAgentSkills: () => ({ mutate: setSkills, isPending: false }),
+  useAgentSkills: () => agentSkillsState,
+  useSetAgentSkills: () => setSkillsState,
 }));
 
 import { SkillsTab } from "./SkillsTab";
@@ -28,6 +34,8 @@ import { SkillsTab } from "./SkillsTab";
 afterEach(() => {
   cleanup();
   setSkills.mockReset();
+  setSkillsState.isPending = false;
+  agentSkillsState.data = [{ agent_id: "ag1", skill_id: "s1", order: 0 }];
 });
 
 const AGENT = { id: "ag1", name: "Test Quality Reviewer" } as Agent;
@@ -77,5 +85,18 @@ describe("SkillsTab", () => {
     renderTab();
     expect(screen.getByLabelText("move assertion-quality up")).toBeDisabled(); // only one attached
     expect(screen.queryByLabelText("move mocking-boundaries up")).not.toBeInTheDocument();
+  });
+
+  it("disables reorder buttons while the mutation is pending, even mid-list", () => {
+    // Attach both skills so the buttons pinned here aren't already disabled by
+    // being at an end of the list — isolating the `isPending` branch.
+    agentSkillsState.data = [
+      { agent_id: "ag1", skill_id: "s1", order: 0 },
+      { agent_id: "ag1", skill_id: "s2", order: 1 },
+    ];
+    setSkillsState.isPending = true;
+    renderTab();
+    expect(screen.getByLabelText("move assertion-quality down")).toBeDisabled();
+    expect(screen.getByLabelText("move mocking-boundaries up")).toBeDisabled();
   });
 });
