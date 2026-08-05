@@ -4024,18 +4024,29 @@ Create `e2e/specs/08-skills.flow.json`, matching the shape of `03-agents.flow.js
     { "cmd": ["wait", "--url", "/skills"], "label": "skills route reached" },
     { "cmd": ["wait", "--load", "networkidle"], "label": "skills fetch settles" },
     { "cmd": ["wait", "--text", "assertion-quality"], "label": "seeded skill card is visible" },
-    { "cmd": ["click", "--text", "assertion-quality"], "label": "open the skill editor" },
+    { "cmd": ["find", "text", "assertion-quality", "click"], "label": "open the skill editor" },
     { "cmd": ["wait", "--text", "Configuration"], "label": "editor Config tab rendered" },
-    { "cmd": ["click", "--text", "Versions"], "label": "switch to Versions" },
+    { "cmd": ["find", "role", "button", "click", "--name", "Versions"], "label": "switch to Versions" },
     { "cmd": ["wait", "--text", "Current"], "label": "v1 is marked current" },
     { "cmd": ["open", "{BASE}/agents"], "label": "load the agents page" },
     { "cmd": ["wait", "--text", "Test Quality Reviewer"], "label": "seeded agent card is visible" },
-    { "cmd": ["click", "--text", "Test Quality Reviewer"], "label": "open the agent editor" },
-    { "cmd": ["click", "--text", "Skills"], "label": "switch to the agent's Skills tab" },
+    { "cmd": ["find", "text", "Test Quality Reviewer", "click"], "label": "open the agent editor" },
+    { "cmd": ["find", "role", "button", "click", "--name", "Skills"], "label": "switch to the agent's Skills tab" },
     { "cmd": ["wait", "--text", "4 of 4 enabled"], "label": "four skills attached" }
   ]
 }
 ```
+
+Two things about the locators, both learned the hard way:
+
+- **`click --text` is not a form any existing flow uses.** The house patterns are
+  `["find", "text", "<text>", "click"]` to open a row and
+  `["find", "role", "button", "click", "--name", "<label>"]` to switch a tab — see
+  `04-pr-findings.flow.json` and `05-pr-diff.flow.json`.
+- **A bare text match on "Skills" is ambiguous on the agent editor.** The sidebar nav
+  item and the editor's own tab both render exactly that word, so the role-scoped form
+  is what distinguishes the tab (a button) from the nav entry (a link). This is the
+  third time this collision has bitten in this plan.
 
 Check `e2e/run.ts` for how specs are discovered — if the runner has an explicit list of flow files rather than a glob, add this one to it.
 
