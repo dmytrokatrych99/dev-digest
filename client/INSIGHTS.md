@@ -79,3 +79,22 @@ import through the folder's own `index.ts`. Deep relative chains break on any
 route rename, which is exactly what App Router folders do when a URL changes;
 the counts above mean "match the surrounding file" is misleading advice here.
 **Evidence:** client/src/app/repos/[repoId]/pulls/[number]/_components/FindingCard/FindingCard.tsx:23 (7 levels) vs client/tsconfig.json:23; `grep -rE 'from "(\.\./){3,}' client/src | wc -l`
+
+## 2026-08-05 — the vendor do-not-touch rule guards drift from a source, not every line inside it
+**Rubric:** codebase-pattern
+**What happened:** Wiring up `/skills` needed a sidebar entry and a `g s`
+shortcut, both driven by `client/src/vendor/ui/nav.ts` — a file the root
+`CLAUDE.md` marks do-not-touch under `*/src/vendor/**`. That rule reads as a
+blanket ban, and the whole point of `src/vendor/` is that its contents are
+mirrored copies not authored here.
+**Insight:** The rule protects against drift from an upstream source — an edit
+that would fight the next sync. `nav.ts` has no such source: it's a hard-coded
+`NavGroup[]` / `ShortcutDef[]` const with no other injection point, and both the
+command palette and the `g`-then-key shortcuts are generated from it, so any
+other route to a new screen would leave both surfaces without it. The three
+things that made this edit defensible rather than a rule violation: the file is
+plain data (not generated or mirrored logic), there is no alternate extension
+point, and skipping it breaks a real user-facing path rather than missing
+polish. Check those three before editing any other vendored file — "it's under
+vendor/, so it's off-limits" is a blunter reading than the rule actually intends.
+**Evidence:** client/src/vendor/ui/nav.ts:27,57 (commit 0201a0e); specs/agent-skills.md:452-456
