@@ -374,4 +374,19 @@ export class AgentsRepository {
       .groupBy(t.agentSkills.agentId);
     return new Map(rows.map((r) => [r.agentId, r.n]));
   }
+
+  /**
+   * Which of `ids` are skills that actually belong to `workspaceId`. Used to
+   * reject foreign-workspace or unknown skill ids BEFORE any agent_skills
+   * write — linking first and finding out via an FK/unique-constraint error
+   * is how a foreign id turns into a 500 instead of a 404.
+   */
+  async existingSkillIds(workspaceId: string, ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await this.db
+      .select({ id: t.skills.id })
+      .from(t.skills)
+      .where(and(eq(t.skills.workspaceId, workspaceId), inArray(t.skills.id, ids)));
+    return new Set(rows.map((r) => r.id));
+  }
 }

@@ -89,3 +89,14 @@ export function isConfigChange(
     patch.outputSchema !== undefined
   );
 }
+
+/**
+ * Remove duplicates, keeping the first occurrence's position. Used before
+ * `agent_skills` writes: a double-submitted skill id must not reach the
+ * repository as a duplicate, since the link table's primary key is
+ * `(agent_id, skill_id)` and a repeat there is a constraint violation, not a
+ * meaningful "link it twice".
+ */
+export function dedupePreservingOrder<T>(items: T[]): T[] {
+  return [...new Set(items)];
+}

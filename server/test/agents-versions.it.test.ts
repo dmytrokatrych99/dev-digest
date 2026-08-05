@@ -314,4 +314,84 @@ d('GET /agents/:id/versions', () => {
     // both commits bumped the version — deterministic under the lock.
     expect(agent.version).toBe(before + 2);
   });
+
+  it('a skill from another workspace 404s and links nothing', async () => {
+    const { db } = pg.handle;
+    const [otherWs] = await db.insert(t.workspaces).values({ name: 'other-skills-ws' }).returning();
+    const [foreignSkill] = await db
+      .insert(t.skills)
+      .values({
+        workspaceId: otherWs!.id,
+        name: 'foreign-skill',
+        description: '',
+        type: 'custom',
+        source: 'manual',
+        body: '# Foreign',
+        version: 1,
+      })
+      .returning();
+
+    const app = await makeApp();
+    const created = await app.inject({ method: 'POST', url: '/agents', payload: createBody });
+    const agentId = created.json().id as string;
+    const before = created.json().version as number;
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/agents/${agentId}/skills`,
+      payload: { skill_ids: [foreignSkill!.id] },
+    });
+    expect(res.statusCode).toBe(404);
+
+    const links = (await app.inject({ method: 'GET', url: `/agents/${agentId}/skills` })).json();
+    expect(links).toHaveLength(0);
+    const agent = (await app.inject({ method: 'GET', url: `/agents/${agentId}` })).json();
+    expect(agent.version).toBe(before);
+    await app.close();
+  });
+
+  it('an unknown skill uuid 404s, not 500s', async () => {
+    const app = await makeApp();
+    const agentId = (
+      await app.inject({ method: 'POST', url: '/agents', payload: createBody })
+    ).json().id as string;
+    const ghost = '00000000-0000-0000-0000-000000000000';
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/agents/${agentId}/skills`,
+      payload: { skill_ids: [ghost] },
+    });
+    expect(res.statusCode).toBe(404);
+
+    const single = await app.inject({
+      method: 'POST',
+      url: `/agents/${agentId}/skills`,
+      payload: { skill_id: ghost },
+    });
+    expect(single.statusCode).toBe(404);
+    await app.close();
+  });
+
+  it('duplicate ids in one request never 500 — a clean 404/422 or a single link', async () => {
+    const app = await makeApp();
+    const agentId = (
+      await app.inject({ method: 'POST', url: '/agents', payload: createBody })
+    ).json().id as string;
+    const s = await app.inject({ method: 'POST', url: '/skills', payload: { name: 'dup-a', body: '# A' } });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/agents/${agentId}/skills`,
+      payload: { skill_ids: [s.json().id, s.json().id] },
+    });
+    expect(res.statusCode).not.toBe(500);
+    expect([200, 404, 422]).toContain(res.statusCode);
+
+    const links = (await app.inject({ method: 'GET', url: `/agents/${agentId}/skills` })).json();
+    // Never two links for the same skill id — deduped or rejected, not doubled.
+    const ids = links.map((l: { skill_id: string }) => l.skill_id);
+    expect(new Set(ids).size).toBe(ids.length);
+    await app.close();
+  });
 });

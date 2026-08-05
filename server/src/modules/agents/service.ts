@@ -9,7 +9,8 @@ import type {
   ReviewStrategy,
 } from '@devdigest/shared';
 import { AgentsRepository } from './repository.js';
-import { toAgentDto, toAgentVersionDto } from './helpers.js';
+import { toAgentDto, toAgentVersionDto, dedupePreservingOrder } from './helpers.js';
+import { NotFoundError } from '../../platform/errors.js';
 
 /**
  * A2 — agents service. Business logic for the Agents tab + Agent Editor.
@@ -147,13 +148,22 @@ export class AgentsService {
   /**
    * Set / reorder the agent's linked skills. If `skillIds` is provided, replaces
    * the whole set in that order. Returns the resulting ordered links.
+   *
+   * Every id is resolved against THIS workspace before any write: linking a
+   * foreign-workspace or unknown id would otherwise reach `agent_skills` and
+   * fail there (FK violation → an uncaught 500), and a duplicate id in the
+   * request would collide on the link table's primary key the same way. The
+   * request is deduped (first occurrence wins) so a double-submitted id can
+   * never reach the repository as a duplicate.
    */
   async setSkills(
     workspaceId: string,
     agentId: string,
     skillIds: string[],
   ): Promise<AgentSkillLink[] | undefined> {
-    const row = await this.repo.setSkillsVersioned(workspaceId, agentId, skillIds);
+    const deduped = dedupePreservingOrder(skillIds);
+    await this.assertSkillsInWorkspace(workspaceId, deduped);
+    const row = await this.repo.setSkillsVersioned(workspaceId, agentId, deduped);
     if (!row) return undefined;
     return this.skillLinks(agentId);
   }
@@ -170,9 +180,22 @@ export class AgentsService {
     skillId: string,
     order?: number,
   ): Promise<AgentSkillLink[] | undefined> {
+    await this.assertSkillsInWorkspace(workspaceId, [skillId]);
     const row = await this.repo.linkSkillVersioned(workspaceId, agentId, skillId, order);
     if (!row) return undefined;
     return this.skillLinks(agentId);
+  }
+
+  /**
+   * Reject before any write: a skill id that does not belong to `workspaceId`
+   * (foreign workspace or nonexistent) is a 404, never a 403 and never a raw
+   * constraint-violation 500.
+   */
+  private async assertSkillsInWorkspace(workspaceId: string, skillIds: string[]): Promise<void> {
+    if (skillIds.length === 0) return;
+    const found = await this.repo.existingSkillIds(workspaceId, skillIds);
+    const missing = skillIds.filter((id) => !found.has(id));
+    if (missing.length > 0) throw new NotFoundError('Skill not found');
   }
 
   /**
