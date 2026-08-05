@@ -74,6 +74,9 @@ flowchart TB
   subgraph Agents["Agents"]
     agents["agents<br/>/agents · /agents/:id"]
   end
+  subgraph Skills["Agent skills"]
+    skills["skills<br/>/skills · /skills/import · /skills/:id<br/>/skills/:id/versions · /skills/:id/restore"]
+  end
   subgraph Intel["Repo intelligence"]
     repoIntel["repo-intel<br/>/repos/:id/index-state · /resync"]
   end

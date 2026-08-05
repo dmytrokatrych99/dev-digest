@@ -3,7 +3,7 @@
 
 Reusable review rules, authored once and attached to many agents.
 
-**Status:** in flight · spans `server` + `client` + `e2e`
+**Status:** shipped · spans `server` + `client` + `e2e`
 **Date:** 2026-08-04
 
 ---
