@@ -33,9 +33,9 @@ flowchart TD
 
   PULLS -->|"GET /repos/:id/pulls · /repos/:id/index-state"| API
   PR -->|"GET /pulls/:id · /reviews · /pulls/:id/comments<br/>POST /pulls/:id/review · /findings/:id/(accept|dismiss)"| API
-  AGENTS -->|"/agents · /agents/:id"| API
+  AGENTS -->|"/agents · /agents/:id · /agents/:id/skills"| API
   SETTINGS -->|"/settings · /providers"| API
-  SKILLS -->|"/skills · /skills/:id · /skills/:id/versions"| API
+  SKILLS -->|"/skills · /skills/import · /skills/:id<br/>/skills/:id/versions · /skills/:id/restore"| API
 ```
 
 Cross-cutting chrome lives in `src/components/app-shell` (nav, breadcrumbs,

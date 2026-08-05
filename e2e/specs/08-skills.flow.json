@@ -6,14 +6,14 @@
     { "cmd": ["wait", "--url", "/skills"], "label": "skills route reached" },
     { "cmd": ["wait", "--load", "networkidle"], "label": "skills fetch settles" },
     { "cmd": ["wait", "--text", "assertion-quality"], "label": "seeded skill card is visible" },
-    { "cmd": ["click", "--text", "assertion-quality"], "label": "open the skill editor" },
+    { "cmd": ["find", "text", "assertion-quality", "click"], "label": "open the skill editor" },
     { "cmd": ["wait", "--text", "Configuration"], "label": "editor Config tab rendered" },
-    { "cmd": ["click", "--text", "Versions"], "label": "switch to Versions" },
+    { "cmd": ["find", "role", "button", "click", "--name", "Versions"], "label": "switch to Versions" },
     { "cmd": ["wait", "--text", "Current"], "label": "v1 is marked current" },
     { "cmd": ["open", "{BASE}/agents"], "label": "load the agents page" },
     { "cmd": ["wait", "--text", "Test Quality Reviewer"], "label": "seeded agent card is visible" },
-    { "cmd": ["click", "--text", "Test Quality Reviewer"], "label": "open the agent editor" },
-    { "cmd": ["click", "--text", "Skills"], "label": "switch to the agent's Skills tab" },
+    { "cmd": ["find", "text", "Test Quality Reviewer", "click"], "label": "open the agent editor" },
+    { "cmd": ["find", "role", "button", "click", "--name", "Skills"], "label": "switch to the agent's Skills tab" },
     { "cmd": ["wait", "--text", "4 of 4 enabled"], "label": "four skills attached" }
   ]
 }
