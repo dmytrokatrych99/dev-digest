@@ -24,8 +24,15 @@ export function SkillsTab({ agent }: { agent: Agent }) {
   const attached = (links ?? []).slice().sort((a, b) => a.order - b.order).map((l) => l.skill_id);
   const attachedSet = new Set(attached);
 
-  const toggle = (id: string) =>
+  // `Toggle` has no `disabled` prop (vendor primitive), so the guard lives in
+  // the handler: while a save is in flight, both this and the reorder buttons
+  // compute their next state from the same `attached` snapshot, and a second
+  // mutation firing before the first's response lands in cache would clobber
+  // it — the same race `linkSkillVersioned` closes server-side with a row lock.
+  const toggle = (id: string) => {
+    if (setSkills.isPending) return;
     setSkills.mutate(attachedSet.has(id) ? attached.filter((x) => x !== id) : [...attached, id]);
+  };
 
   // Attached skills first, in prompt order; then the rest of the library.
   const ordered = [

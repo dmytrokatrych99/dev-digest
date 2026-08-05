@@ -99,4 +99,14 @@ describe("SkillsTab", () => {
     expect(screen.getByLabelText("move assertion-quality down")).toBeDisabled();
     expect(screen.getByLabelText("move mocking-boundaries up")).toBeDisabled();
   });
+
+  it("ignores a toggle click while a save is already in flight", () => {
+    // `Toggle` is a vendor primitive with no `disabled` prop, so the guard is
+    // in the handler — a click while `isPending` must not call `mutate` again,
+    // the same race the reorder buttons' `disabled` prop prevents.
+    setSkillsState.isPending = true;
+    renderTab();
+    fireEvent.click(screen.getAllByRole("switch")[0]!);
+    expect(setSkills).not.toHaveBeenCalled();
+  });
 });
