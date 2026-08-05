@@ -8,19 +8,21 @@ import { moveSkill } from "./helpers";
 
 const setSkills = vi.fn();
 
+// Mutable objects (rather than fixed literals in the factories) let a few
+// tests attach both skills, disable one, or flip `isPending`, just for their
+// own render, without disturbing the single-attached fixture the other tests share.
+const skillsState = {
+  data: [
+    { id: "s1", name: "assertion-quality", description: "", type: "rubric", source: "manual", body: "#", enabled: true, version: 1, evidence_files: null },
+    { id: "s2", name: "mocking-boundaries", description: "", type: "convention", source: "manual", body: "#", enabled: true, version: 1, evidence_files: null },
+  ],
+  isLoading: false,
+};
+
 vi.mock("../../../../../../../lib/hooks/skills", () => ({
-  useSkills: () => ({
-    data: [
-      { id: "s1", name: "assertion-quality", description: "", type: "rubric", source: "manual", body: "#", enabled: true, version: 1, evidence_files: null },
-      { id: "s2", name: "mocking-boundaries", description: "", type: "convention", source: "manual", body: "#", enabled: true, version: 1, evidence_files: null },
-    ],
-    isLoading: false,
-  }),
+  useSkills: () => skillsState,
 }));
 
-// Mutable objects (rather than fixed literals in the factories) let the
-// pending-mutation test attach both skills and flip `isPending`, just for its
-// own render, without disturbing the single-attached fixture the other tests share.
 const agentSkillsState = { data: [{ agent_id: "ag1", skill_id: "s1", order: 0 }], isLoading: false };
 const setSkillsState = { mutate: setSkills, isPending: false };
 
@@ -36,6 +38,10 @@ afterEach(() => {
   setSkills.mockReset();
   setSkillsState.isPending = false;
   agentSkillsState.data = [{ agent_id: "ag1", skill_id: "s1", order: 0 }];
+  skillsState.data = [
+    { id: "s1", name: "assertion-quality", description: "", type: "rubric", source: "manual", body: "#", enabled: true, version: 1, evidence_files: null },
+    { id: "s2", name: "mocking-boundaries", description: "", type: "convention", source: "manual", body: "#", enabled: true, version: 1, evidence_files: null },
+  ];
 });
 
 const AGENT = { id: "ag1", name: "Test Quality Reviewer" } as Agent;
@@ -61,7 +67,25 @@ describe("moveSkill", () => {
 });
 
 describe("SkillsTab", () => {
-  it("shows attached vs total", () => {
+  it("shows enabled-attached vs attached, not vs the whole library", () => {
+    // One skill attached out of a two-skill library: `total` is the attached
+    // count (1), not the library size (2).
+    renderTab();
+    expect(screen.getByText("1 of 1 enabled")).toBeInTheDocument();
+  });
+
+  it("counts a disabled-but-attached skill against `linked`, not `total`", () => {
+    // Both skills attached, one of them disabled: the disabled one still
+    // counts toward `total` (it IS attached) but not toward `linked` (its
+    // body never reaches the prompt) — the numbers must diverge.
+    agentSkillsState.data = [
+      { agent_id: "ag1", skill_id: "s1", order: 0 },
+      { agent_id: "ag1", skill_id: "s2", order: 1 },
+    ];
+    skillsState.data = [
+      { id: "s1", name: "assertion-quality", description: "", type: "rubric", source: "manual", body: "#", enabled: true, version: 1, evidence_files: null },
+      { id: "s2", name: "mocking-boundaries", description: "", type: "convention", source: "manual", body: "#", enabled: false, version: 1, evidence_files: null },
+    ];
     renderTab();
     expect(screen.getByText("1 of 2 enabled")).toBeInTheDocument();
   });

@@ -34,18 +34,25 @@ export function SkillsTab({ agent }: { agent: Agent }) {
     setSkills.mutate(attachedSet.has(id) ? attached.filter((x) => x !== id) : [...attached, id]);
   };
 
+  // Attached skills, resolved to their full records, in prompt order.
+  const attachedSkills = attached
+    .map((id) => all.find((sk) => sk.id === id))
+    .filter((sk) => sk !== undefined);
+  // `enabledCount`'s numbers are about what actually reaches the prompt:
+  // `linked` counts attached skills that are ALSO enabled (disabling is the
+  // kill switch — a disabled-but-attached skill sends nothing), and `total`
+  // is the attached count, not the whole library size.
+  const enabledAttachedCount = attachedSkills.filter((sk) => sk.enabled).length;
+
   // Attached skills first, in prompt order; then the rest of the library.
-  const ordered = [
-    ...attached.map((id) => all.find((sk) => sk.id === id)).filter((sk) => sk !== undefined),
-    ...all.filter((sk) => !attachedSet.has(sk.id)),
-  ];
+  const ordered = [...attachedSkills, ...all.filter((sk) => !attachedSet.has(sk.id))];
 
   return (
     <div style={s.wrap}>
       <div style={s.header}>
         <h2 style={s.h2}>{t("skills.title")}</h2>
         <span style={s.count}>
-          {t("skills.enabledCount", { linked: attached.length, total: all.length })}
+          {t("skills.enabledCount", { linked: enabledAttachedCount, total: attachedSkills.length })}
         </span>
       </div>
       <div style={s.hint}>{t("skills.orderHint")}</div>
