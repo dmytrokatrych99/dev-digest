@@ -270,11 +270,14 @@ export async function seed(db: Db): Promise<{ workspaceId: string; userId: strin
         createdBy: userId,
       })
       .returning();
+    // Only link on FIRST creation: re-seeding must not resurrect a link a user
+    // deliberately detached from the Skills tab. The agent already existing is
+    // what tells us this isn't the first run.
+    await db
+      .insert(t.agentSkills)
+      .values(skillIds.map((skillId, i) => ({ agentId: testAgent!.id, skillId, order: i })))
+      .onConflictDoNothing();
   }
-  await db
-    .insert(t.agentSkills)
-    .values(skillIds.map((skillId, i) => ({ agentId: testAgent!.id, skillId, order: i })))
-    .onConflictDoNothing();
 
   return { workspaceId, userId };
 }
