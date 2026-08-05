@@ -99,17 +99,24 @@ export class SkillsService {
   /**
    * Restore a past body as a NEW version — history is append-only. Restoring a
    * version whose body already matches the current one changes nothing.
+   *
+   * The "does the body actually differ" comparison is NOT done here against a
+   * pre-fetched skill row: `repository.update` already makes that exact
+   * comparison against `existing.body`, read under the `FOR UPDATE` lock it
+   * takes inside its own transaction. Comparing here instead would read the
+   * skill outside any lock, so a concurrent `PUT` landing between that read
+   * and this call could change the body without this call noticing — the
+   * restore would then either silently no-op when it shouldn't, or bump a
+   * version from a body that's already stale. Delegating the comparison to
+   * `repository.update` also removes a redundant fetch of the skill row.
    */
   async restore(
     workspaceId: string,
     id: string,
     version: number,
   ): Promise<Skill | undefined> {
-    const skill = await this.repo.getById(workspaceId, id);
-    if (!skill) return undefined;
     const snapshot = await this.repo.getVersion(id, version);
     if (!snapshot) return undefined;
-    if (snapshot.body === skill.body) return toSkillDto(skill);
     const row = await this.repo.update(workspaceId, id, { body: snapshot.body });
     return row ? toSkillDto(row) : undefined;
   }
