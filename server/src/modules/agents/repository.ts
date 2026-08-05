@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import * as t from '../../db/schema.js';
 import type { CiFailOn, Provider, ReviewStrategy } from '@devdigest/shared';
@@ -145,24 +145,25 @@ export class AgentsRepository {
     return row;
   }
 
+  /** The immutable config shape stored in agent_versions. */
+  private configJsonFor(row: AgentRow, skillIds: string[]) {
+    return {
+      provider: row.provider,
+      model: row.model,
+      system_prompt: row.systemPrompt,
+      output_schema: row.outputSchema,
+      strategy: row.strategy,
+      ci_fail_on: row.ciFailOn,
+      repo_intel: row.repoIntel,
+      skills: skillIds,
+    };
+  }
+
   private async snapshotVersion(row: AgentRow, version: number): Promise<void> {
     const skills = await this.skillIdsForAgent(row.id);
     await this.db
       .insert(t.agentVersions)
-      .values({
-        agentId: row.id,
-        version,
-        configJson: {
-          provider: row.provider,
-          model: row.model,
-          system_prompt: row.systemPrompt,
-          output_schema: row.outputSchema,
-          strategy: row.strategy,
-          ci_fail_on: row.ciFailOn,
-          repo_intel: row.repoIntel,
-          skills,
-        },
-      })
+      .values({ agentId: row.id, version, configJson: this.configJsonFor(row, skills) })
       .onConflictDoNothing();
   }
 
@@ -204,33 +205,158 @@ export class AgentsRepository {
     return links.map((l) => l.skill.id);
   }
 
-  /** Link a skill to an agent at a given order (idempotent: upserts order). */
-  async linkSkill(agentId: string, skillId: string, order: number): Promise<void> {
-    await this.db
-      .insert(t.agentSkills)
-      .values({ agentId, skillId, order })
-      .onConflictDoUpdate({
-        target: [t.agentSkills.agentId, t.agentSkills.skillId],
-        set: { order },
-      });
-  }
+  /**
+   * Replace an agent's linked skills and record the change as a new config
+   * version. The linked set is part of the agent's configuration, so a snapshot
+   * that did not move when the links did would misreport what version N was.
+   * An identical ordered set is a no-op — visiting the Skills tab and saving
+   * without changing anything must not inflate the history.
+   *
+   * The deciding read (is this set actually different, what is the next
+   * version) happens INSIDE the transaction, under a `FOR UPDATE` row lock on
+   * `agents` — the same pattern `SkillsRepository.update` uses and for the same
+   * reason: without the lock, two concurrent writers could both read the same
+   * starting version, both compute the same `nextVersion`, and race on the
+   * `agent_versions` insert.
+   */
+  async setSkillsVersioned(
+    workspaceId: string,
+    agentId: string,
+    skillIds: string[],
+  ): Promise<AgentRow | undefined> {
+    return this.db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(t.agents)
+        .where(and(eq(t.agents.workspaceId, workspaceId), eq(t.agents.id, agentId)))
+        .for('update');
+      if (!existing) return undefined;
 
-  async unlinkSkill(agentId: string, skillId: string): Promise<void> {
-    await this.db
-      .delete(t.agentSkills)
-      .where(and(eq(t.agentSkills.agentId, agentId), eq(t.agentSkills.skillId, skillId)));
+      const beforeRows = await tx
+        .select({ skillId: t.agentSkills.skillId })
+        .from(t.agentSkills)
+        .where(eq(t.agentSkills.agentId, agentId))
+        .orderBy(asc(t.agentSkills.order));
+      const before = beforeRows.map((r) => r.skillId);
+      const unchanged =
+        before.length === skillIds.length && before.every((id, i) => id === skillIds[i]);
+      if (unchanged) return existing;
+
+      const nextVersion = existing.version + 1;
+
+      await tx.delete(t.agentSkills).where(eq(t.agentSkills.agentId, agentId));
+      if (skillIds.length > 0) {
+        await tx
+          .insert(t.agentSkills)
+          .values(skillIds.map((skillId, i) => ({ agentId, skillId, order: i })));
+      }
+      const [row] = await tx
+        .update(t.agents)
+        .set({ version: nextVersion })
+        .where(and(eq(t.agents.workspaceId, workspaceId), eq(t.agents.id, agentId)))
+        .returning();
+      // No .onConflictDoNothing(): under the row lock a collision here can
+      // only mean a real bug, and it should abort the transaction, not vanish
+      // silently.
+      await tx.insert(t.agentVersions).values({
+        agentId,
+        version: nextVersion,
+        configJson: this.configJsonFor(row!, skillIds),
+      });
+      return row;
+    });
   }
 
   /**
-   * Replace the full set of linked skills for an agent with `skillIds`, assigning
-   * order = index. Used by the "Skills" editor tab (attach/reorder). Skills not in
-   * the list are unlinked.
+   * Link (or move) a single skill and record the change as a new config
+   * version, deriving the ordered set from the LOCKED current state rather
+   * than from a pre-read. Composing `next` in the service from an unlocked
+   * `skillIdsForAgent` read let two concurrent single-skill adds race: both
+   * would compute `next` from the same stale `before`, and the second one to
+   * commit would silently clobber the first's link even though its own
+   * unchanged-check (correctly reading the locked state) saw they differed.
+   * Deriving `next` here, from the same locked read that decides `unchanged`,
+   * closes that gap — the second transaction blocks until the first commits,
+   * then composes `next` from the committed set.
    */
-  async setSkills(agentId: string, skillIds: string[]): Promise<void> {
-    await this.db.delete(t.agentSkills).where(eq(t.agentSkills.agentId, agentId));
-    if (skillIds.length === 0) return;
-    await this.db
-      .insert(t.agentSkills)
-      .values(skillIds.map((skillId, i) => ({ agentId, skillId, order: i })));
+  async linkSkillVersioned(
+    workspaceId: string,
+    agentId: string,
+    skillId: string,
+    order?: number,
+  ): Promise<AgentRow | undefined> {
+    return this.db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(t.agents)
+        .where(and(eq(t.agents.workspaceId, workspaceId), eq(t.agents.id, agentId)))
+        .for('update');
+      if (!existing) return undefined;
+
+      const beforeRows = await tx
+        .select({ skillId: t.agentSkills.skillId })
+        .from(t.agentSkills)
+        .where(eq(t.agentSkills.agentId, agentId))
+        .orderBy(asc(t.agentSkills.order));
+      const before = beforeRows.map((r) => r.skillId);
+
+      const without = before.filter((id) => id !== skillId);
+      const at = order ?? without.length;
+      const next = [...without.slice(0, at), skillId, ...without.slice(at)];
+
+      const unchanged =
+        before.length === next.length && before.every((id, i) => id === next[i]);
+      if (unchanged) return existing;
+
+      const nextVersion = existing.version + 1;
+
+      await tx.delete(t.agentSkills).where(eq(t.agentSkills.agentId, agentId));
+      await tx
+        .insert(t.agentSkills)
+        .values(next.map((id, i) => ({ agentId, skillId: id, order: i })));
+      const [row] = await tx
+        .update(t.agents)
+        .set({ version: nextVersion })
+        .where(and(eq(t.agents.workspaceId, workspaceId), eq(t.agents.id, agentId)))
+        .returning();
+      // No .onConflictDoNothing(): under the row lock a collision here can
+      // only mean a real bug, and it should abort the transaction, not vanish
+      // silently.
+      await tx.insert(t.agentVersions).values({
+        agentId,
+        version: nextVersion,
+        configJson: this.configJsonFor(row!, next),
+      });
+      return row;
+    });
+  }
+
+  /** Linked-skill counts for a page of agents — one grouped query, not one per agent. */
+  async skillCounts(agentIds: string[]): Promise<Map<string, number>> {
+    if (agentIds.length === 0) return new Map();
+    const rows = await this.db
+      .select({
+        agentId: t.agentSkills.agentId,
+        n: sql<number>`cast(count(*) as int)`,
+      })
+      .from(t.agentSkills)
+      .where(inArray(t.agentSkills.agentId, agentIds))
+      .groupBy(t.agentSkills.agentId);
+    return new Map(rows.map((r) => [r.agentId, r.n]));
+  }
+
+  /**
+   * Which of `ids` are skills that actually belong to `workspaceId`. Used to
+   * reject foreign-workspace or unknown skill ids BEFORE any agent_skills
+   * write — linking first and finding out via an FK/unique-constraint error
+   * is how a foreign id turns into a 500 instead of a 404.
+   */
+  async existingSkillIds(workspaceId: string, ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await this.db
+      .select({ id: t.skills.id })
+      .from(t.skills)
+      .where(and(eq(t.skills.workspaceId, workspaceId), inArray(t.skills.id, ids)));
+    return new Set(rows.map((r) => r.id));
   }
 }

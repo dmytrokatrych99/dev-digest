@@ -1,0 +1,19 @@
+{
+  "name": "Skills library and the agent that uses them",
+  "description": "Loads /skills and confirms a seeded skill renders, opens its editor and reaches the Versions tab, then checks the Test Quality Reviewer's Skills tab reports four attached skills. Exercises the skills routes, the skill editor and the agent editor's Skills tab against seeded data. No LLM.",
+  "steps": [
+    { "cmd": ["open", "{BASE}/skills"], "label": "load the skills library" },
+    { "cmd": ["wait", "--url", "/skills"], "label": "skills route reached" },
+    { "cmd": ["wait", "--load", "networkidle"], "label": "skills fetch settles" },
+    { "cmd": ["wait", "--text", "assertion-quality"], "label": "seeded skill card is visible" },
+    { "cmd": ["find", "text", "assertion-quality", "click"], "label": "open the skill editor" },
+    { "cmd": ["wait", "--text", "Configuration"], "label": "editor Config tab rendered" },
+    { "cmd": ["find", "role", "button", "click", "--name", "Versions"], "label": "switch to Versions" },
+    { "cmd": ["wait", "--text", "Current"], "label": "v1 is marked current" },
+    { "cmd": ["open", "{BASE}/agents"], "label": "load the agents page" },
+    { "cmd": ["wait", "--text", "Test Quality Reviewer"], "label": "seeded agent card is visible" },
+    { "cmd": ["find", "text", "Test Quality Reviewer", "click"], "label": "open the agent editor" },
+    { "cmd": ["find", "role", "button", "click", "--name", "Skills"], "label": "switch to the agent's Skills tab" },
+    { "cmd": ["wait", "--text", "4 of 4 enabled"], "label": "four skills attached" }
+  ]
+}

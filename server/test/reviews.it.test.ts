@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { startPg, dockerAvailable, type PgFixture } from './helpers/pg.js';
 import { waitForPrRuns } from './helpers/runs.js';
 import { buildApp } from '../src/app.js';
@@ -124,6 +125,30 @@ d('A2 reviews + agents (Testcontainers pg)', () => {
     });
   }
 
+  /**
+   * `runReview` is fire-and-forget: the POST returns runIds immediately and
+   * each agent's review is persisted in the background (the client subscribes
+   * to SSE). This triggers a single-agent review and waits for its run to
+   * reach a terminal status, returning both the raw POST response (for
+   * callers asserting on the immediate response shape) and the run id (for
+   * callers that then read the persisted review/trace).
+   */
+  async function runReviewAndWait(
+    app: FastifyInstance,
+    prId: string,
+    agentId: string,
+    expected = 1,
+  ): Promise<{ res: LightMyRequestResponse; runId: string }> {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/pulls/${prId}/review`,
+      payload: { agentId },
+    });
+    await waitForPrRuns(pg.handle.db, prId, { expected });
+    const runId = res.json().runs[0].run_id as string;
+    return { res, runId };
+  }
+
   it('agents CRUD', async () => {
     const app = await appWith(REVIEW_FIXTURE);
 
@@ -169,18 +194,13 @@ d('A2 reviews + agents (Testcontainers pg)', () => {
       })
     ).json();
 
-    const res = await app.inject({
-      method: 'POST',
-      url: `/pulls/${pr.id}/review`,
-      payload: { agentId: agent.id },
-    });
+    // runReview is fire-and-forget: wait for the background run, then read the
+    // persisted reviews (the POST returns runIds, not the reviews themselves).
+    const { res, runId } = await runReviewAndWait(app, pr.id, agent.id);
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.runs).toHaveLength(1);
 
-    // runReview is fire-and-forget: wait for the background run, then read the
-    // persisted reviews (the POST returns runIds, not the reviews themselves).
-    await waitForPrRuns(pg.handle.db, pr.id, { expected: 1 });
     const reviews = (
       await app.inject({ method: 'GET', url: `/pulls/${pr.id}/reviews` })
     ).json();
@@ -197,7 +217,6 @@ d('A2 reviews + agents (Testcontainers pg)', () => {
     expect(review.findings[0].start_line).toBe(11);
 
     // a run_traces document was written (single doc)
-    const runId = body.runs[0].run_id;
     const trace = (await app.inject({ method: 'GET', url: `/runs/${runId}/trace` })).json();
     expect(trace.config.model).toBe('gpt-4.1');
     expect(trace.stats.grounding).toBe('1/2 passed');
@@ -377,6 +396,66 @@ d('A2 reviews + agents (Testcontainers pg)', () => {
       ranAt: new Date('2026-06-01T12:00:00Z'),
     });
     expect((await list()).cost_usd).toBe(0.02);
+
+    await app.close();
+  });
+
+  it('injects enabled linked skills into the prompt, in link order', async () => {
+    const app = await appWith(REVIEW_FIXTURE);
+    const { pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+    const agent = (
+      await app.inject({
+        method: 'POST',
+        url: '/agents',
+        payload: { name: 'SkillAgent', provider: 'openai', model: 'gpt-4.1', system_prompt: 's' },
+      })
+    ).json();
+
+    // Three skills: two enabled (order matters between them) and one disabled,
+    // which must not reach the prompt at all.
+    const a = await app.inject({
+      method: 'POST',
+      url: '/skills',
+      payload: { name: 'inject-me-a', body: '# Injected rule A\nAlways cite file:line.' },
+    });
+    const b = await app.inject({
+      method: 'POST',
+      url: '/skills',
+      payload: { name: 'inject-me-b', body: '# Injected rule B\nName the exact mechanism.' },
+    });
+    const disabled = await app.inject({
+      method: 'POST',
+      url: '/skills',
+      payload: { name: 'skip-me', body: '# Skipped rule', enabled: false },
+    });
+
+    await app.inject({
+      method: 'POST',
+      url: `/agents/${agent.id}/skills`,
+      payload: { skill_ids: [a.json().id, b.json().id, disabled.json().id] },
+    });
+
+    const { runId } = await runReviewAndWait(app, pr.id, agent.id);
+    const trace = (await app.inject({ method: 'GET', url: `/runs/${runId}/trace` })).json();
+    const skills = trace.prompt_assembly.skills as string;
+
+    expect(skills).toContain('# Injected rule A');
+    expect(skills).toContain('# Injected rule B');
+    expect(skills).not.toContain('# Skipped rule');
+    expect(trace.prompt_assembly.user).toContain('## Skills / rules');
+    expect(skills.indexOf('# Injected rule A')).toBeLessThan(skills.indexOf('# Injected rule B'));
+
+    // Reverse the link order and re-run: the prompt order must flip too.
+    await app.inject({
+      method: 'POST',
+      url: `/agents/${agent.id}/skills`,
+      payload: { skill_ids: [b.json().id, a.json().id, disabled.json().id] },
+    });
+    const { runId: runId2 } = await runReviewAndWait(app, pr.id, agent.id, 2);
+    const trace2 = (await app.inject({ method: 'GET', url: `/runs/${runId2}/trace` })).json();
+    const skills2 = trace2.prompt_assembly.skills as string;
+
+    expect(skills2.indexOf('# Injected rule B')).toBeLessThan(skills2.indexOf('# Injected rule A'));
 
     await app.close();
   });

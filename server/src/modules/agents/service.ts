@@ -9,7 +9,8 @@ import type {
   ReviewStrategy,
 } from '@devdigest/shared';
 import { AgentsRepository } from './repository.js';
-import { toAgentDto, toAgentVersionDto } from './helpers.js';
+import { toAgentDto, toAgentVersionDto, dedupePreservingOrder } from './helpers.js';
+import { NotFoundError } from '../../platform/errors.js';
 
 /**
  * A2 — agents service. Business logic for the Agents tab + Agent Editor.
@@ -57,12 +58,15 @@ export class AgentsService {
 
   async list(workspaceId: string): Promise<Agent[]> {
     const rows = await this.repo.list(workspaceId);
-    return rows.map(toAgentDto);
+    const counts = await this.repo.skillCounts(rows.map((r) => r.id));
+    return rows.map((row) => toAgentDto(row, counts.get(row.id) ?? 0));
   }
 
   async get(workspaceId: string, id: string): Promise<Agent | undefined> {
     const row = await this.repo.getById(workspaceId, id);
-    return row ? toAgentDto(row) : undefined;
+    if (!row) return undefined;
+    const counts = await this.repo.skillCounts([row.id]);
+    return toAgentDto(row, counts.get(row.id) ?? 0);
   }
 
   /** Delete an agent (and its versions/skill-links, via cascade). */
@@ -105,7 +109,9 @@ export class AgentsService {
       ...(patch.repo_intel !== undefined ? { repoIntel: patch.repo_intel } : {}),
       ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
     });
-    return row ? toAgentDto(row) : undefined;
+    if (!row) return undefined;
+    const counts = await this.repo.skillCounts([row.id]);
+    return toAgentDto(row, counts.get(row.id) ?? 0);
   }
 
   /**
@@ -144,31 +150,54 @@ export class AgentsService {
   /**
    * Set / reorder the agent's linked skills. If `skillIds` is provided, replaces
    * the whole set in that order. Returns the resulting ordered links.
+   *
+   * Every id is resolved against THIS workspace before any write: linking a
+   * foreign-workspace or unknown id would otherwise reach `agent_skills` and
+   * fail there (FK violation → an uncaught 500), and a duplicate id in the
+   * request would collide on the link table's primary key the same way. The
+   * request is deduped (first occurrence wins) so a double-submitted id can
+   * never reach the repository as a duplicate.
    */
   async setSkills(
     workspaceId: string,
     agentId: string,
     skillIds: string[],
   ): Promise<AgentSkillLink[] | undefined> {
-    const agent = await this.repo.getById(workspaceId, agentId);
-    if (!agent) return undefined;
-    await this.repo.setSkills(agentId, skillIds);
+    const deduped = dedupePreservingOrder(skillIds);
+    await this.assertSkillsInWorkspace(workspaceId, deduped);
+    const row = await this.repo.setSkillsVersioned(workspaceId, agentId, deduped);
+    if (!row) return undefined;
     return this.skillLinks(agentId);
   }
 
-  /** Link a single skill (append or set order) — additive to existing links. */
+  /**
+   * Append one skill (or move it). The ordered set is composed inside
+   * `linkSkillVersioned` from the locked current state, not pre-read here —
+   * pre-reading let two concurrent single-skill adds clobber each other (see
+   * `AgentsRepository.linkSkillVersioned`).
+   */
   async linkSkill(
     workspaceId: string,
     agentId: string,
     skillId: string,
     order?: number,
   ): Promise<AgentSkillLink[] | undefined> {
-    const agent = await this.repo.getById(workspaceId, agentId);
-    if (!agent) return undefined;
-    const existing = await this.repo.linkedSkills(agentId);
-    const resolvedOrder = order ?? existing.length;
-    await this.repo.linkSkill(agentId, skillId, resolvedOrder);
+    await this.assertSkillsInWorkspace(workspaceId, [skillId]);
+    const row = await this.repo.linkSkillVersioned(workspaceId, agentId, skillId, order);
+    if (!row) return undefined;
     return this.skillLinks(agentId);
+  }
+
+  /**
+   * Reject before any write: a skill id that does not belong to `workspaceId`
+   * (foreign workspace or nonexistent) is a 404, never a 403 and never a raw
+   * constraint-violation 500.
+   */
+  private async assertSkillsInWorkspace(workspaceId: string, skillIds: string[]): Promise<void> {
+    if (skillIds.length === 0) return;
+    const found = await this.repo.existingSkillIds(workspaceId, skillIds);
+    const missing = skillIds.filter((id) => !found.has(id));
+    if (missing.length > 0) throw new NotFoundError('Skill not found');
   }
 
   /**

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { taskLine } from '../src/modules/reviews/helpers.js';
+import { taskLine, clampSkillBodies } from '../src/modules/reviews/helpers.js';
 
 /**
  * Unit coverage for the review task-line. The key invariant: our trusted
@@ -20,5 +20,31 @@ describe('taskLine', () => {
     const line = taskLine(pull);
     expect(line).toMatch(/never .*withhold .*(or downgrade )?.*security/i);
     expect(line).toMatch(/review the entire diff/i);
+  });
+});
+
+describe('clampSkillBodies', () => {
+  const s = (name: string, len: number) => ({ name, body: 'x'.repeat(len) });
+
+  it('passes everything through when the total fits', () => {
+    const r = clampSkillBodies([s('a', 10), s('b', 10)], 100);
+    expect(r.bodies).toHaveLength(2);
+    expect(r.dropped).toEqual([]);
+  });
+
+  it('keeps the ordered prefix and names what it dropped', () => {
+    const r = clampSkillBodies([s('a', 60), s('b', 60), s('c', 10)], 100);
+    expect(r.bodies).toEqual(['x'.repeat(60)]);
+    expect(r.dropped).toEqual(['b', 'c']);
+  });
+
+  it('never emits a partial body', () => {
+    const r = clampSkillBodies([s('too-big', 500)], 100);
+    expect(r.bodies).toEqual([]);
+    expect(r.dropped).toEqual(['too-big']);
+  });
+
+  it('handles the empty case', () => {
+    expect(clampSkillBodies([], 100)).toEqual({ bodies: [], dropped: [] });
   });
 });

@@ -6,6 +6,8 @@
     "addSkill": "Add Skill",
     "searchPlaceholder": "Search skills…",
     "loadError": "Could not load skills.",
+    "deleteSkill": "Delete skill",
+    "deleteConfirm": "Delete skill \"{name}\"? This cannot be undone.",
     "menu": {
       "fromFile": "Import from file",
       "fromUrl": "Import from URL",
@@ -13,7 +15,7 @@
     },
     "empty": {
       "title": "No skills yet",
-      "body": "Import a skill from a file, a URL, or the community catalog.",
+      "body": "Import a skill from a file, or write one from scratch.",
       "cta": "Import from file"
     },
     "selectPrompt": {
@@ -28,12 +30,44 @@
     "notFound": {
       "title": "Skill not found",
       "body": "It may have been deleted."
+    },
+    "editor": {
+      "tabs": { "config": "Config", "preview": "Preview", "versions": "Versions" },
+      "config": {
+        "title": "Configuration",
+        "enabled": "Enabled",
+        "name": "Name",
+        "description": "Description",
+        "descriptionHint": "Write it as a directive — what this skill instructs the agent to do.",
+        "type": "Type",
+        "body": "Skill body",
+        "bodyHint": "Saving a changed body creates a new immutable version.",
+        "unsaved": "unsaved",
+        "save": "Save",
+        "saving": "Saving…",
+        "savedToast": "Skill saved (v{version})",
+        "cancel": "Cancel"
+      },
+      "preview": { "caption": "Rendered as the reviewing agent receives it" },
+      "versions": {
+        "title": "Version history",
+        "subtitle": "{count} versions",
+        "current": "Current",
+        "diff": "Diff",
+        "hideDiff": "Hide diff",
+        "restore": "Restore",
+        "restoreConfirm": "Restore v{version}? This creates a new version with the old body.",
+        "restoredToast": "Restored to v{version}'s body (now v{newVersion})",
+        "noneYet": "No version history yet.",
+        "diffTooLarge": "This version is too large to diff line-by-line."
+      }
     }
   },
   "drawer": {
     "title": "Add a skill",
-    "subtitle": "Import from a file, a URL, or search vetted community skills",
+    "subtitle": "Write a skill or import one from a file",
     "tabs": {
+      "create": "Create",
       "file": "From file",
       "url": "From URL",
       "community": "Community"
@@ -44,16 +78,18 @@
     "nameLabel": "Skill name",
     "nameHint": "Optional — derived from the first heading if blank.",
     "namePlaceholder": "pr-quality-rubric",
+    "descriptionLabel": "Description",
+    "typeLabel": "Type",
     "bodyLabel": "Skill body (Markdown)",
-    "bodyHint": "Pasted content is wrapped as untrusted data — never executed as instructions.",
+    "bodyHint": "This text is sent to the model as instructions, in the order the skill is attached — never paste a rubric you would not want followed.",
     "bodyPlaceholder": "# Rule\nDescribe the rule…",
     "importing": "Importing…",
     "import": "Import skill",
-    "success": "Imported \"{name}\" (stored as untrusted data)."
+    "success": "Imported \"{name}\"."
   },
   "url": {
     "label": "Skill URL",
-    "hint": "Fetched server-side, stored as untrusted, and left disabled until vetted.",
+    "hint": "Fetched server-side and left disabled until you vet it — like any skill, its body is sent to the model as instructions once enabled.",
     "placeholder": "https://example.com/skills/security.md",
     "fetching": "Fetching…",
     "import": "Import from URL",
